@@ -543,7 +543,9 @@ function handleUIAction(player: Player, character: Character, action: { type: st
         broadcastCaseEvent(newCase, 'created');
         emitResponse(player, action.requestId, createSuccessResponse(newCase, 'Case created'));
       } catch (error) {
-        emitResponse(player, action.requestId, createErrorResponse(error instanceof Error ? error.message : 'Failed to create case'));
+        console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] cases:create failed:`, error);
+        const msg = error instanceof Error ? error.message : 'Failed to create case';
+        emitResponse(player, action.requestId, createErrorResponse(/FOREIGN KEY|constraint/i.test(msg) ? 'Invalid character reference - check subject and assignee character IDs' : msg));
       }
       break;
     }
@@ -569,12 +571,18 @@ function handleUIAction(player: Player, character: Character, action: { type: st
         emitResponse(player, action.requestId, createErrorResponse('Insufficient permissions'));
         return;
       }
-      const previousAssignee = caseService.findById(action.payload.id)?.assignedTo || null;
-      const updated = caseService.assign(action.payload.id, action.payload.assignedTo, character.id, `${character.firstName} ${character.lastName}`);
-      if (updated) {
-        broadcastCaseEvent(updated, 'assigned', previousAssignee && previousAssignee !== action.payload.assignedTo ? [previousAssignee] : []);
+      try {
+        const previousAssignee = caseService.findById(action.payload.id)?.assignedTo || null;
+        const updated = caseService.assign(action.payload.id, action.payload.assignedTo, character.id, `${character.firstName} ${character.lastName}`);
+        if (updated) {
+          broadcastCaseEvent(updated, 'assigned', previousAssignee && previousAssignee !== action.payload.assignedTo ? [previousAssignee] : []);
+        }
+        emitResponse(player, action.requestId, createSuccessResponse(updated, 'Case assigned'));
+      } catch (error) {
+        console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] cases:assign failed:`, error);
+        const msg = error instanceof Error ? error.message : 'Failed to assign case';
+        emitResponse(player, action.requestId, createErrorResponse(/FOREIGN KEY|constraint/i.test(msg) ? 'Invalid character reference - check assignee character ID' : msg));
       }
-      emitResponse(player, action.requestId, createSuccessResponse(updated, 'Case assigned'));
       break;
     }
     case 'cases:close': {

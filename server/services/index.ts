@@ -206,6 +206,15 @@ export class CaseService {
   }
 
   create(data: Omit<Case, 'id' | 'caseNumber' | 'createdAt' | 'updatedAt' | 'closedAt' | 'closedBy' | 'closureReason'>, actorId: string, actorName: string): Case {
+    if (!data.reportedBy || !this.characters.findById(data.reportedBy)) {
+      throw new Error('Reporter character not found');
+    }
+    if (!data.subjectCharacterId || !this.characters.findById(data.subjectCharacterId)) {
+      throw new Error('Subject character not found');
+    }
+    if (data.assignedTo && !this.characters.findById(data.assignedTo)) {
+      throw new Error('Assignee character not found');
+    }
     const caseData = this.cases.create(data);
     
     this.audit.log({ ipAddress: null, userAgent: null,
