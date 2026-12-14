@@ -226,20 +226,20 @@ export class CharacterRoleRepository {
 
   findById(id: string): RoleAssignment | null {
     const db = this.db.getConnection();
-    const row = db.prepare('SELECT * FROM character_roles WHERE id = ?').get(id) as any;
+    const row = db.prepare('SELECT cr.*, r.name AS role_name FROM character_roles cr LEFT JOIN roles r ON r.id = cr.role_id WHERE cr.id = ?').get(id) as any;
     return row ? this.mapRow(row) : null;
   }
 
   findByCharacter(characterId: string, activeOnly: boolean = true): RoleAssignment[] {
     const db = this.db.getConnection();
-    let query = 'SELECT * FROM character_roles WHERE character_id = ?';
+    let query = 'SELECT cr.*, r.name AS role_name FROM character_roles cr LEFT JOIN roles r ON r.id = cr.role_id WHERE cr.character_id = ?';
     const params: any[] = [characterId];
     
     if (activeOnly) {
-      query += ' AND (expires_at IS NULL OR expires_at > ?)';
+      query += ' AND (cr.expires_at IS NULL OR cr.expires_at > ?)';
       params.push(now());
     }
-    query += ' ORDER BY assigned_at DESC';
+    query += ' ORDER BY cr.assigned_at DESC';
 
     const rows = db.prepare(query).all(...params) as any[];
     return rows.map(row => this.mapRow(row));
@@ -247,14 +247,14 @@ export class CharacterRoleRepository {
 
   findByRole(roleId: string, activeOnly: boolean = true): RoleAssignment[] {
     const db = this.db.getConnection();
-    let query = 'SELECT * FROM character_roles WHERE role_id = ?';
+    let query = 'SELECT cr.*, r.name AS role_name FROM character_roles cr LEFT JOIN roles r ON r.id = cr.role_id WHERE cr.role_id = ?';
     const params: any[] = [roleId];
     
     if (activeOnly) {
-      query += ' AND (expires_at IS NULL OR expires_at > ?)';
+      query += ' AND (cr.expires_at IS NULL OR cr.expires_at > ?)';
       params.push(now());
     }
-    query += ' ORDER BY assigned_at DESC';
+    query += ' ORDER BY cr.assigned_at DESC';
 
     const rows = db.prepare(query).all(...params) as any[];
     return rows.map(row => this.mapRow(row));
@@ -270,7 +270,7 @@ export class CharacterRoleRepository {
     return {
       id: row.id,
       characterId: row.character_id,
-      role: row.role_id,
+      role: row.role_name || row.role_id,
       assignedBy: row.assigned_by,
       assignedAt: row.assigned_at,
       expiresAt: row.expires_at,
@@ -307,20 +307,20 @@ export class CharacterPermissionRepository {
 
   findById(id: string): PermissionGrant | null {
     const db = this.db.getConnection();
-    const row = db.prepare('SELECT * FROM character_permissions WHERE id = ?').get(id) as any;
+    const row = db.prepare('SELECT cp.*, p.name AS permission_name FROM character_permissions cp LEFT JOIN permissions p ON p.id = cp.permission_id WHERE cp.id = ?').get(id) as any;
     return row ? this.mapRow(row) : null;
   }
 
   findByCharacter(characterId: string, activeOnly: boolean = true): PermissionGrant[] {
     const db = this.db.getConnection();
-    let query = 'SELECT * FROM character_permissions WHERE character_id = ?';
+    let query = 'SELECT cp.*, p.name AS permission_name FROM character_permissions cp LEFT JOIN permissions p ON p.id = cp.permission_id WHERE cp.character_id = ?';
     const params: any[] = [characterId];
     
     if (activeOnly) {
-      query += ' AND (expires_at IS NULL OR expires_at > ?)';
+      query += ' AND (cp.expires_at IS NULL OR cp.expires_at > ?)';
       params.push(now());
     }
-    query += ' ORDER BY granted_at DESC';
+    query += ' ORDER BY cp.granted_at DESC';
 
     const rows = db.prepare(query).all(...params) as any[];
     return rows.map(row => this.mapRow(row));
@@ -336,7 +336,7 @@ export class CharacterPermissionRepository {
     return {
       id: row.id,
       characterId: row.character_id,
-      permission: row.permission_id,
+      permission: row.permission_name || row.permission_id,
       grantedBy: row.granted_by,
       grantedAt: row.granted_at,
       expiresAt: row.expires_at,

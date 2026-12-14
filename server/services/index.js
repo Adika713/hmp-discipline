@@ -38,7 +38,7 @@ class CharacterService {
     assignDefaultRole(characterId) {
         const studentRole = this.roles.findByName('student');
         if (studentRole) {
-            this.characterRoles.assign(characterId, studentRole.id, 'system', undefined, 'Default role assignment');
+            this.characterRoles.assign(characterId, studentRole.id, characterId, undefined, 'Default role assignment');
         }
     }
     findById(id) {
@@ -473,7 +473,7 @@ class AdminService {
         if (!used) {
             return { success: false, error: 'Failed to use provisioning secret' };
         }
-        this.characterService.assignRole(characterId, 'administrator', 'system', undefined, 'Admin provisioning');
+        this.characterService.assignRole(characterId, 'administrator', characterId, undefined, 'Admin provisioning');
         this.audit.log({ ipAddress: null, userAgent: null,
             action: 'admin_provisioned',
             actorId: characterId,

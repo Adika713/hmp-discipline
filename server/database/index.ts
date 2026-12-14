@@ -28,13 +28,17 @@ class SqlJsStatement {
   }
 
   bind(...params: any[]): this {
-    this.boundParams = params;
+    this.boundParams = this.normalizeParams(params);
     return this;
+  }
+
+  private normalizeParams(params: any[]): any[] {
+    return params.map((p) => (p === undefined ? null : p));
   }
 
   run(...params: any[]): { changes: number; lastInsertRowid: number } {
     if (params.length > 0) {
-      this.stmt.bind(params);
+      this.stmt.bind(this.normalizeParams(params));
     } else if (this.boundParams.length > 0) {
       this.stmt.bind(this.boundParams);
     }
@@ -46,7 +50,7 @@ class SqlJsStatement {
 
   get(...params: any[]): any {
     if (params.length > 0) {
-      this.stmt.bind(params);
+      this.stmt.bind(this.normalizeParams(params));
     } else if (this.boundParams.length > 0) {
       this.stmt.bind(this.boundParams);
     }
@@ -61,7 +65,7 @@ class SqlJsStatement {
 
   all(...params: any[]): any[] {
     if (params.length > 0) {
-      this.stmt.bind(params);
+      this.stmt.bind(this.normalizeParams(params));
     } else if (this.boundParams.length > 0) {
       this.stmt.bind(this.boundParams);
     }
