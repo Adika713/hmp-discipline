@@ -197,7 +197,6 @@ Events.on('discipline:case:create', (player, data) => {
             evidence: data.evidence || [],
             tags: []
         }, character.id, `${character.firstName} ${character.lastName}`);
-        Events.emit('discipline:case:created', newCase);
         emitResponse(player, 'discipline:case:create', (0, utils_1.createSuccessResponse)(newCase, 'Case created successfully'));
     }
     catch (error) {
@@ -226,7 +225,6 @@ Events.on('discipline:case:update', (player, data) => {
     try {
         const updated = caseService.update(data.id, data.updates, character.id, `${character.firstName} ${character.lastName}`);
         if (updated) {
-            Events.emit('discipline:case:updated', updated);
             emitResponse(player, 'discipline:case:update', (0, utils_1.createSuccessResponse)(updated, 'Case updated successfully'));
         }
         else {
@@ -251,7 +249,6 @@ Events.on('discipline:case:assign', (player, data) => {
     }
     const updated = caseService.assign(data.id, data.assignedTo, character.id, `${character.firstName} ${character.lastName}`);
     if (updated) {
-        Events.emit('discipline:case:assigned', updated, data.assignedTo || '');
         emitResponse(player, 'discipline:case:assign', (0, utils_1.createSuccessResponse)(updated, 'Case assigned successfully'));
     }
     else {
@@ -297,7 +294,6 @@ Events.on('discipline:witness:submit', (player, data) => {
             statement: data.statement,
             status: data.status || 'pending'
         }, character.id, `${character.firstName} ${character.lastName}`);
-        Events.emit('discipline:witness:added', witness);
         emitResponse(player, 'discipline:witness:submit', (0, utils_1.createSuccessResponse)(witness, 'Witness statement submitted'));
     }
     catch (error) {
@@ -469,6 +465,7 @@ function handleUIAction(player, character, action) {
                     evidence: action.payload.evidence || [],
                     tags: []
                 }, character.id, `${character.firstName} ${character.lastName}`);
+                broadcastCaseEvent(newCase, 'created');
                 emitResponse(player, action.requestId, (0, utils_1.createSuccessResponse)(newCase, 'Case created'));
             }
             catch (error) {
@@ -489,6 +486,8 @@ function handleUIAction(player, character, action) {
                 return;
             }
             const updated = caseService.update(action.payload.id, action.payload.updates, character.id, `${character.firstName} ${character.lastName}`);
+            if (updated)
+                broadcastCaseEvent(updated, 'updated');
             emitResponse(player, action.requestId, (0, utils_1.createSuccessResponse)(updated, 'Case updated'));
             break;
         }
@@ -497,7 +496,11 @@ function handleUIAction(player, character, action) {
                 emitResponse(player, action.requestId, (0, utils_1.createErrorResponse)('Insufficient permissions'));
                 return;
             }
+            const previousAssignee = caseService.findById(action.payload.id)?.assignedTo || null;
             const updated = caseService.assign(action.payload.id, action.payload.assignedTo, character.id, `${character.firstName} ${character.lastName}`);
+            if (updated) {
+                broadcastCaseEvent(updated, 'assigned', previousAssignee && previousAssignee !== action.payload.assignedTo ? [previousAssignee] : []);
+            }
             emitResponse(player, action.requestId, (0, utils_1.createSuccessResponse)(updated, 'Case assigned'));
             break;
         }
@@ -533,6 +536,9 @@ function handleUIAction(player, character, action) {
                     statement: action.payload.statement,
                     status: action.payload.status || 'pending'
                 }, character.id, `${character.firstName} ${character.lastName}`);
+                const submittedCase = caseService.findById(witness.caseId);
+                if (submittedCase)
+                    broadcastCaseEvent(submittedCase, 'witness:added');
                 emitResponse(player, action.requestId, (0, utils_1.createSuccessResponse)(witness, 'Witness submitted'));
             }
             catch (error) {
@@ -645,6 +651,50 @@ function emitNotification(player, notification) {
     }
     catch (error) {
         console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] emitNotification failed:`, error);
+    }
+}
+const CASE_BROADCAST_EVENTS = {
+    created: 'discipline:case:created',
+    updated: 'discipline:case:updated',
+    assigned: 'discipline:case:assigned',
+    'witness:added': 'discipline:witness:added'
+};
+function canReadCaseForBroadcast(player, characterId, participantSet) {
+    if (checkPermission(player, 'discipline.case.read_all'))
+        return true;
+    if (!checkPermission(player, 'discipline.case.read'))
+        return false;
+    return participantSet.has(characterId);
+}
+function broadcastCaseEvent(caseRecord, eventType, extraParticipantIds = []) {
+    try {
+        const broadcastConfig = (0, config_1.getConfigManager)().getAll().broadcast;
+        if (broadcastConfig && broadcastConfig.enabled === false)
+            return;
+        if (!caseRecord || !caseRecord.id)
+            return;
+        const witnessIds = witnessService.findByCase(caseRecord.id).map(w => w.witnessCharacterId);
+        const participants = (0, utils_1.collectCaseParticipants)(caseRecord, witnessIds, extraParticipantIds);
+        const participantSet = new Set(participants);
+        const online = PlayerManager.getAll() || [];
+        const wrappers = online.map(p => ({
+            player: p,
+            characterId: p.disciplineCharacterId || null
+        }));
+        const recipients = (0, utils_1.selectBroadcastRecipients)(wrappers, participants, w => w.characterId, w => w.characterId !== null && canReadCaseForBroadcast(w.player, w.characterId, participantSet));
+        const eventName = CASE_BROADCAST_EVENTS[eventType];
+        const payload = JSON.stringify({ caseId: caseRecord.id, eventType });
+        recipients.forEach(({ player }) => {
+            try {
+                player.emit(eventName, payload);
+            }
+            catch (error) {
+                console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] broadcast ${eventName} to ${player.nickname} failed:`, error);
+            }
+        });
+    }
+    catch (error) {
+        console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] broadcastCaseEvent(${eventType}) failed:`, error);
     }
 }
 Events.on('chatCommand', (player, _message, command, args) => {

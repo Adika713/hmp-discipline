@@ -2,11 +2,11 @@
 
 import { join } from 'path';
 import { initializeDatabase, closeDatabase } from './database';
-import { initializeConfigManager } from './config';
+import { initializeConfigManager, getConfigManager } from './config';
 import { CharacterService, CaseService, WitnessService, AuditService, PermissionService, AdminService } from './services';
 import { DISCIPLINE_CONSTANTS } from '../shared/constants';
 import { Character, Case, WitnessStatement, ApiResponse, AuditLog } from '../shared/types';
-import { generateId, now, createSuccessResponse, createErrorResponse, hasPermission as hasPerm } from '../shared/utils';
+import { generateId, now, createSuccessResponse, createErrorResponse, hasPermission as hasPerm, collectCaseParticipants, selectBroadcastRecipients } from '../shared/utils';
 
 console.log(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Server script loading...`);
 
@@ -17,6 +17,10 @@ declare const Events: {
   off(event: string, handler: (...args: any[]) => void): void;
   emit(event: string, ...args: any[]): void;
   once(event: string, handler: (...args: any[]) => void): void;
+};
+
+declare const PlayerManager: {
+  getAll(): any[];
 };
 
 declare global {
@@ -242,7 +246,6 @@ Events.on('discipline:case:create', (player: Player, data: any) => {
       tags: []
     }, character.id, `${character.firstName} ${character.lastName}`);
 
-    Events.emit('discipline:case:created', newCase);
     emitResponse(player, 'discipline:case:create', createSuccessResponse(newCase, 'Case created successfully'));
   } catch (error) {
     emitResponse(player, 'discipline:case:create', createErrorResponse(error instanceof Error ? error.message : 'Failed to create case'));
@@ -275,7 +278,6 @@ Events.on('discipline:case:update', (player: Player, data: { id: string; updates
   try {
     const updated = caseService.update(data.id, data.updates, character.id, `${character.firstName} ${character.lastName}`);
     if (updated) {
-      Events.emit('discipline:case:updated', updated);
       emitResponse(player, 'discipline:case:update', createSuccessResponse(updated, 'Case updated successfully'));
     } else {
       emitResponse(player, 'discipline:case:update', createErrorResponse('Failed to update case'));
@@ -301,7 +303,6 @@ Events.on('discipline:case:assign', (player: Player, data: { id: string; assigne
 
   const updated = caseService.assign(data.id, data.assignedTo, character.id, `${character.firstName} ${character.lastName}`);
   if (updated) {
-    Events.emit('discipline:case:assigned', updated, data.assignedTo || '');
     emitResponse(player, 'discipline:case:assign', createSuccessResponse(updated, 'Case assigned successfully'));
   } else {
     emitResponse(player, 'discipline:case:assign', createErrorResponse('Case not found'));
@@ -352,7 +353,6 @@ Events.on('discipline:witness:submit', (player: Player, data: any) => {
       status: data.status || 'pending'
     }, character.id, `${character.firstName} ${character.lastName}`);
 
-    Events.emit('discipline:witness:added', witness);
     emitResponse(player, 'discipline:witness:submit', createSuccessResponse(witness, 'Witness statement submitted'));
   } catch (error) {
     emitResponse(player, 'discipline:witness:submit', createErrorResponse(error instanceof Error ? error.message : 'Failed to submit witness statement'));
@@ -532,6 +532,7 @@ function handleUIAction(player: Player, character: Character, action: { type: st
           evidence: action.payload.evidence || [],
           tags: []
         }, character.id, `${character.firstName} ${character.lastName}`);
+        broadcastCaseEvent(newCase, 'created');
         emitResponse(player, action.requestId, createSuccessResponse(newCase, 'Case created'));
       } catch (error) {
         emitResponse(player, action.requestId, createErrorResponse(error instanceof Error ? error.message : 'Failed to create case'));
@@ -551,6 +552,7 @@ function handleUIAction(player: Player, character: Character, action: { type: st
         return;
       }
       const updated = caseService.update(action.payload.id, action.payload.updates, character.id, `${character.firstName} ${character.lastName}`);
+      if (updated) broadcastCaseEvent(updated, 'updated');
       emitResponse(player, action.requestId, createSuccessResponse(updated, 'Case updated'));
       break;
     }
@@ -559,7 +561,11 @@ function handleUIAction(player: Player, character: Character, action: { type: st
         emitResponse(player, action.requestId, createErrorResponse('Insufficient permissions'));
         return;
       }
+      const previousAssignee = caseService.findById(action.payload.id)?.assignedTo || null;
       const updated = caseService.assign(action.payload.id, action.payload.assignedTo, character.id, `${character.firstName} ${character.lastName}`);
+      if (updated) {
+        broadcastCaseEvent(updated, 'assigned', previousAssignee && previousAssignee !== action.payload.assignedTo ? [previousAssignee] : []);
+      }
       emitResponse(player, action.requestId, createSuccessResponse(updated, 'Case assigned'));
       break;
     }
@@ -594,6 +600,8 @@ function handleUIAction(player: Player, character: Character, action: { type: st
           statement: action.payload.statement,
           status: action.payload.status || 'pending'
         }, character.id, `${character.firstName} ${character.lastName}`);
+        const submittedCase = caseService.findById(witness.caseId);
+        if (submittedCase) broadcastCaseEvent(submittedCase, 'witness:added');
         emitResponse(player, action.requestId, createSuccessResponse(witness, 'Witness submitted'));
       } catch (error) {
         emitResponse(player, action.requestId, createErrorResponse(error instanceof Error ? error.message : 'Failed to submit witness'));
@@ -702,6 +710,57 @@ function emitNotification(player: Player, notification: any): void {
     player.emit('discipline:notification', JSON.stringify(notification));
   } catch (error) {
     console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] emitNotification failed:`, error);
+  }
+}
+
+type CaseBroadcastEventType = 'created' | 'updated' | 'assigned' | 'witness:added';
+
+const CASE_BROADCAST_EVENTS: Record<CaseBroadcastEventType, string> = {
+  created: 'discipline:case:created',
+  updated: 'discipline:case:updated',
+  assigned: 'discipline:case:assigned',
+  'witness:added': 'discipline:witness:added'
+};
+
+function canReadCaseForBroadcast(player: Player, characterId: string, participantSet: Set<string>): boolean {
+  if (checkPermission(player, 'discipline.case.read_all')) return true;
+  if (!checkPermission(player, 'discipline.case.read')) return false;
+  return participantSet.has(characterId);
+}
+
+function broadcastCaseEvent(caseRecord: Case, eventType: CaseBroadcastEventType, extraParticipantIds: string[] = []): void {
+  try {
+    const broadcastConfig = getConfigManager().getAll().broadcast;
+    if (broadcastConfig && broadcastConfig.enabled === false) return;
+    if (!caseRecord || !caseRecord.id) return;
+
+    const witnessIds = witnessService.findByCase(caseRecord.id).map(w => w.witnessCharacterId);
+    const participants = collectCaseParticipants(caseRecord, witnessIds, extraParticipantIds);
+    const participantSet = new Set(participants);
+
+    const online = PlayerManager.getAll() || [];
+    const wrappers = online.map(p => ({
+      player: p as unknown as Player,
+      characterId: (p as unknown as Player).disciplineCharacterId || null
+    }));
+    const recipients = selectBroadcastRecipients(
+      wrappers,
+      participants,
+      w => w.characterId,
+      w => w.characterId !== null && canReadCaseForBroadcast(w.player, w.characterId, participantSet)
+    );
+
+    const eventName = CASE_BROADCAST_EVENTS[eventType];
+    const payload = JSON.stringify({ caseId: caseRecord.id, eventType });
+    recipients.forEach(({ player }) => {
+      try {
+        player.emit(eventName, payload);
+      } catch (error) {
+        console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] broadcast ${eventName} to ${player.nickname} failed:`, error);
+      }
+    });
+  } catch (error) {
+    console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] broadcastCaseEvent(${eventType}) failed:`, error);
   }
 }
 

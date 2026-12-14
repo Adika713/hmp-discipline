@@ -120,6 +120,12 @@ These are primarily for reference; actual server binding is controlled by Arcane
 | `language` | string | `en` | UI language code |
 | `requestTimeoutMs` | number | `30000` | Timeout (ms) for UI-to-server requests in `sendUIAction`/`sendAction`; kept as a safety net if the server does not respond. The client/CEF page mirror this default from `config/default.json` when the config file cannot be read directly, so keep them in sync if you change it |
 
+## Case Broadcasts
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `broadcast.enabled` | boolean | `true` | Send participant-only minimal (`{caseId, eventType}`) in-game notifications when a case is created/updated/assigned or a witness is added. Recipients are online case participants (reporter, subject, assignee, witnesses) who may read the case. Set to `false` to disable all broadcasts |
+
 ### Available Pages
 
 - `dashboard` - Overview with stats and recent cases

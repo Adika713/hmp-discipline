@@ -45,6 +45,13 @@ export declare function validateWitnessInput(data: Partial<WitnessStatement>): {
     valid: boolean;
     errors: string[];
 };
+export interface CaseParticipantRecord {
+    reportedBy?: string | null;
+    subjectCharacterId?: string | null;
+    assignedTo?: string | null;
+}
+export declare function collectCaseParticipants(caseRecord: CaseParticipantRecord, witnessCharacterIds?: string[], extraIds?: string[]): string[];
+export declare function selectBroadcastRecipients<T>(players: T[], participantIds: string[], getCharacterId: (player: T) => string | null, canRead: (player: T, characterId: string) => boolean): T[];
 export declare function validateCharacterInput(data: Partial<Character>): {
     valid: boolean;
     errors: string[];

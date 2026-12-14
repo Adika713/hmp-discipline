@@ -134,17 +134,26 @@ Events.on('discipline:notification', (raw) => {
         emitToView('discipline:notification', notification);
     }
 });
-Events.on('discipline:case:created', (caseData) => {
+Events.on('discipline:case:created', (raw) => {
+    const caseData = parsePayload(raw);
     if (webview && isUIOpen) {
         emitToView('discipline:caseCreated', caseData);
     }
 });
-Events.on('discipline:case:updated', (caseData) => {
+Events.on('discipline:case:updated', (raw) => {
+    const caseData = parsePayload(raw);
     if (webview && isUIOpen) {
         emitToView('discipline:caseUpdated', caseData);
     }
 });
-Events.on('discipline:witness:added', (witness) => {
+Events.on('discipline:case:assigned', (raw) => {
+    const caseData = parsePayload(raw);
+    if (webview && isUIOpen) {
+        emitToView('discipline:caseAssigned', caseData);
+    }
+});
+Events.on('discipline:witness:added', (raw) => {
+    const witness = parsePayload(raw);
     if (webview && isUIOpen) {
         emitToView('discipline:witnessAdded', witness);
     }

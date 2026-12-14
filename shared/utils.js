@@ -1,6 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.generateId = generateId;
+exports.collectCaseParticipants = collectCaseParticipants;
+exports.selectBroadcastRecipients = selectBroadcastRecipients;
 exports.generateCaseNumber = generateCaseNumber;
 exports.now = now;
 exports.sanitizeString = sanitizeString;
@@ -137,6 +139,9 @@ function getDefaultConfig() {
             language: 'en',
             requestTimeoutMs: 30000
         },
+        broadcast: {
+            enabled: true
+        },
         integrations: {
             discord: {
                 enabled: false,
@@ -240,6 +245,26 @@ function validateWitnessInput(data) {
         errors.push('Witness character ID is required');
     }
     return { valid: errors.length === 0, errors };
+}
+function collectCaseParticipants(caseRecord, witnessCharacterIds = [], extraIds = []) {
+    const seen = new Set();
+    const add = (id) => {
+        if (id)
+            seen.add(id);
+    };
+    add(caseRecord?.reportedBy);
+    add(caseRecord?.subjectCharacterId);
+    add(caseRecord?.assignedTo);
+    (witnessCharacterIds || []).forEach(add);
+    (extraIds || []).forEach(add);
+    return Array.from(seen);
+}
+function selectBroadcastRecipients(players, participantIds, getCharacterId, canRead) {
+    const participants = new Set(participantIds || []);
+    return (players || []).filter((player) => {
+        const characterId = getCharacterId(player);
+        return !!characterId && participants.has(characterId) && canRead(player, characterId);
+    });
 }
 function validateCharacterInput(data) {
     const errors = [];

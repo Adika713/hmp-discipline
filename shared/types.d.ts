@@ -59,9 +59,13 @@ export interface Config {
     database: DatabaseConfig;
     server: ServerConfig;
     ui: UIConfig;
+    broadcast?: BroadcastConfig;
     integrations: IntegrationConfig;
     adminBootstrapSecret: string;
     logLevel: 'debug' | 'info' | 'warn' | 'error';
+}
+export interface BroadcastConfig {
+    enabled: boolean;
 }
 export interface Character {
     id: string;

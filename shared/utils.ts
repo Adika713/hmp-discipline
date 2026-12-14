@@ -126,6 +126,9 @@ export function getDefaultConfig(): Config {
       language: 'en',
       requestTimeoutMs: 30000
     },
+    broadcast: {
+      enabled: true
+    },
     integrations: {
       discord: {
         enabled: false,
@@ -250,6 +253,42 @@ export function validateWitnessInput(data: Partial<WitnessStatement>): { valid: 
   }
   
   return { valid: errors.length === 0, errors };
+}
+
+export interface CaseParticipantRecord {
+  reportedBy?: string | null;
+  subjectCharacterId?: string | null;
+  assignedTo?: string | null;
+}
+
+export function collectCaseParticipants(
+  caseRecord: CaseParticipantRecord,
+  witnessCharacterIds: string[] = [],
+  extraIds: string[] = []
+): string[] {
+  const seen = new Set<string>();
+  const add = (id: string | null | undefined): void => {
+    if (id) seen.add(id);
+  };
+  add(caseRecord?.reportedBy);
+  add(caseRecord?.subjectCharacterId);
+  add(caseRecord?.assignedTo);
+  (witnessCharacterIds || []).forEach(add);
+  (extraIds || []).forEach(add);
+  return Array.from(seen);
+}
+
+export function selectBroadcastRecipients<T>(
+  players: T[],
+  participantIds: string[],
+  getCharacterId: (player: T) => string | null,
+  canRead: (player: T, characterId: string) => boolean
+): T[] {
+  const participants = new Set(participantIds || []);
+  return (players || []).filter((player) => {
+    const characterId = getCharacterId(player);
+    return !!characterId && participants.has(characterId) && canRead(player, characterId);
+  });
 }
 
 export function validateCharacterInput(data: Partial<Character>): { valid: boolean; errors: string[] } {

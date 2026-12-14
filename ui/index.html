@@ -1293,6 +1293,7 @@
     // Global state
     const state = {
       currentPage: 'dashboard',
+      currentCaseId: null,
       currentUser: null,
       cases: [],
       characters: [],
@@ -1774,6 +1775,7 @@
     // Navigation
     function navigateTo(page, data = {}) {
       state.currentPage = page;
+      state.currentCaseId = null;
       document.querySelectorAll('.nav-item').forEach(item => {
         item.classList.toggle('active', item.dataset.page === page);
       });
@@ -1804,6 +1806,7 @@
 
     // Case Functions
     window.viewCase = async (id) => {
+      state.currentCaseId = id;
       showLoading(true);
       try {
         const [result, witnessesResult] = await Promise.all([
@@ -1811,6 +1814,7 @@
           api.witnesses.list(id)
         ]);
         if (!result.success || !result.data) {
+          if (state.currentCaseId === id) state.currentCaseId = null;
           showNotification('error', 'Error', 'Case not found');
           return;
         }
@@ -2438,9 +2442,52 @@
           showNotification(notification.type, notification.title, notification.message, notification.duration);
         }
       });
-      window.addEventListener('discipline:caseCreated', () => {
-        if (state.currentPage === 'cases') navigateTo('cases');
-        else if (state.currentPage === 'dashboard') navigateTo('dashboard');
+      window.addEventListener('discipline:caseCreated', (event) => {
+        try {
+          parseDetail(event);
+          if (state.currentPage === 'cases') navigateTo('cases');
+          else if (state.currentPage === 'dashboard') navigateTo('dashboard');
+        } catch (_) {}
+      });
+      window.addEventListener('discipline:caseUpdated', (event) => {
+        try {
+          const d = parseDetail(event);
+          if (d.caseId && state.currentCaseId === d.caseId && typeof window.viewCase === 'function') {
+            window.viewCase(d.caseId);
+          } else if (state.currentPage === 'cases') {
+            navigateTo('cases');
+          } else if (state.currentPage === 'dashboard') {
+            navigateTo('dashboard');
+          }
+        } catch (_) {}
+      });
+      window.addEventListener('discipline:caseAssigned', (event) => {
+        try {
+          const d = parseDetail(event);
+          showNotification('info', 'Info', 'Case assignment changed');
+          if (d.caseId && state.currentCaseId === d.caseId && typeof window.viewCase === 'function') {
+            window.viewCase(d.caseId);
+          } else if (state.currentPage === 'cases') {
+            navigateTo('cases');
+          } else if (state.currentPage === 'dashboard') {
+            navigateTo('dashboard');
+          }
+        } catch (_) {}
+      });
+      window.addEventListener('discipline:witnessAdded', (event) => {
+        try {
+          const d = parseDetail(event);
+          if (state.currentPage === 'witnesses' && d.caseId) {
+            const select = document.getElementById('witnessCaseSelect');
+            if (select && select.value === d.caseId && typeof window.loadWitnesses === 'function') {
+              window.loadWitnesses();
+              return;
+            }
+          }
+          if (d.caseId && state.currentCaseId === d.caseId && typeof window.viewCase === 'function') {
+            window.viewCase(d.caseId);
+          }
+        } catch (_) {}
       });
 
       // Signal ready

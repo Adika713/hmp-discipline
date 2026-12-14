@@ -17,6 +17,9 @@
     "language": "en",
     "requestTimeoutMs": 30000
   },
+  "broadcast": {
+    "enabled": true
+  },
   "integrations": {
     "discord": {
       "enabled": false,
