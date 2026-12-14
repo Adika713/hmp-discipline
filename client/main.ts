@@ -8,6 +8,17 @@ let webview: any = null;
 let isUIOpen = false;
 let pendingRequests = new Map<string, (response: ApiResponse) => void>();
 let requestIdCounter = 0;
+let pageReady = false;
+let pendingEmits: Array<{ event: string; data: any }> = [];
+
+function emitToView(event: string, data: any): void {
+  if (!webview) return;
+  if (pageReady) {
+    Web.emit(webview, event, data);
+  } else {
+    pendingEmits.push({ event, data });
+  }
+}
 
 // Mirrors ui.requestTimeoutMs in config/default.json (default 30000).
 const DEFAULT_REQUEST_TIMEOUT_MS = 30000;
@@ -39,6 +50,15 @@ function loadRequestTimeoutMs(): void {
   }
 }
 
+function parsePayload(raw: any): any {
+  if (raw && typeof raw === 'object') return raw;
+  try {
+    return JSON.parse(String(raw || '{}')) || {};
+  } catch {
+    return {};
+  }
+}
+
 Events.on('resourceStart', (resourceName: string) => {
   if (resourceName !== DISCIPLINE_CONSTANTS.RESOURCE_NAME) return;
 
@@ -57,6 +77,10 @@ Events.on('resourceStart', (resourceName: string) => {
     Web.on(webview, 'discipline:ui:action', handleUIAction);
     Web.on(webview, 'discipline:ui:close', closeUI);
     Web.on(webview, 'discipline:ui:ready', () => {
+      pageReady = true;
+      const queued = pendingEmits;
+      pendingEmits = [];
+      queued.forEach(({ event, data }) => Web.emit(webview, event, data));
       console.log('[Discipline] WebView ready');
     });
 
@@ -74,11 +98,14 @@ Events.on('resourceStop', (resourceName: string) => {
     Web.destroyView(webview);
     webview = null;
   }
+  pageReady = false;
+  pendingEmits = [];
   isUIOpen = false;
 });
 
-Events.on('discipline:ui:open', (page?: string, data?: Record<string, unknown>) => {
-  openUI(page || 'dashboard', data);
+Events.on('discipline:ui:open', (raw: any) => {
+  const d = parsePayload(raw);
+  openUI(d.page || 'dashboard', d.data);
 });
 
 Events.on('discipline:ui:close', () => {
@@ -87,41 +114,45 @@ Events.on('discipline:ui:close', () => {
 
 Events.on('discipline:ui:update', (page: string, data: Record<string, unknown>) => {
   if (webview && isUIOpen) {
-    Web.emit(webview, 'discipline:navigate', { page, data });
+    emitToView('discipline:navigate', { page, data });
   }
 });
 
-Events.on('discipline:notification', (notification: UINotification) => {
+Events.on('discipline:notification', (raw: any) => {
+  const notification = parsePayload(raw) as UINotification;
   if (webview) {
-    Web.emit(webview, 'discipline:notification', notification);
+    emitToView('discipline:notification', notification);
   }
 });
 
 Events.on('discipline:case:created', (caseData: any) => {
   if (webview && isUIOpen) {
-    Web.emit(webview, 'discipline:caseCreated', caseData);
+    emitToView('discipline:caseCreated', caseData);
   }
 });
 
 Events.on('discipline:case:updated', (caseData: any) => {
   if (webview && isUIOpen) {
-    Web.emit(webview, 'discipline:caseUpdated', caseData);
+    emitToView('discipline:caseUpdated', caseData);
   }
 });
 
 Events.on('discipline:witness:added', (witness: any) => {
   if (webview && isUIOpen) {
-    Web.emit(webview, 'discipline:witnessAdded', witness);
+    emitToView('discipline:witnessAdded', witness);
   }
 });
 
 Events.on('discipline:permission:changed', (characterId: string, permissions: string[]) => {
   if (webview && isUIOpen) {
-    Web.emit(webview, 'discipline:permissionsChanged', { characterId, permissions });
+    emitToView('discipline:permissionsChanged', { characterId, permissions });
   }
 });
 
-Events.on('discipline:ui:response', (requestId: string, response: ApiResponse) => {
+Events.on('discipline:ui:response', (raw: any) => {
+  const parsed = parsePayload(raw);
+  const requestId: string = parsed.requestId;
+  const response: ApiResponse = parsed.response;
   const resolver = pendingRequests.get(requestId);
   if (resolver) {
     pendingRequests.delete(requestId);
@@ -129,19 +160,20 @@ Events.on('discipline:ui:response', (requestId: string, response: ApiResponse) =
   }
   // Forward response to webview so UI can resolve its promise
   if (webview) {
-    Web.emit(webview, 'discipline:ui:response', { requestId, response });
+    emitToView('discipline:ui:response', { requestId, response });
   }
 });
 
-function handleUIAction(action: UIAction): void {
-  Events.emit('discipline:ui:action', action);
+function handleUIAction(raw: any): void {
+  const action = parsePayload(raw) as UIAction;
+  Events.emitServer('discipline:ui:action', JSON.stringify(action));
 }
 
 function openUI(page: string, data?: Record<string, unknown>): void {
   if (!webview) return;
 
   isUIOpen = true;
-  Web.emit(webview, 'discipline:open', { page, data });
+  emitToView('discipline:open', { page, data });
   Web.focusView(webview, true);
 }
 
@@ -149,7 +181,7 @@ function closeUI(): void {
   if (!webview) return;
 
   isUIOpen = false;
-  Web.emit(webview, 'discipline:close', {});
+  emitToView('discipline:close', {});
   Web.focusView(webview, false);
 }
 
@@ -163,7 +195,7 @@ export function sendUIAction(type: string, payload: Record<string, unknown>): Pr
     const action: UIAction = { type, payload, requestId };
 
     pendingRequests.set(requestId, resolve);
-    Events.emit('discipline:ui:action', action);
+    Events.emitServer('discipline:ui:action', JSON.stringify(action));
 
     setTimeout(() => {
       if (pendingRequests.has(requestId)) {

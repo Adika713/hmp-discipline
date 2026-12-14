@@ -1302,26 +1302,32 @@
     };
 
     // NUI Communication
+    function parseDetail(event) {
+      const raw = event ? event.detail : null;
+      if (raw && typeof raw === 'object') return raw;
+      try { return JSON.parse(String(raw || '{}')) || {}; } catch (_) { return {}; }
+    }
+
     function sendAction(type, payload) {
       return new Promise((resolve) => {
         const requestId = `req_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
         
         const handler = (event) => {
-          if (event.data.type === 'discipline:ui:response' && event.data.requestId === requestId) {
-            window.removeEventListener('message', handler);
-            resolve(event.data.response);
+          const d = parseDetail(event);
+          if (d && d.requestId === requestId) {
+            window.removeEventListener('discipline:ui:response', handler);
+            resolve(d.response);
           }
         };
-        
-        window.addEventListener('message', handler);
-        
-        window.parent.postMessage({
-          type: 'discipline:ui:action',
-          action: { type, payload, requestId }
-        }, '*');
-        
+
+        window.addEventListener('discipline:ui:response', handler);
+
+        if (typeof callEvent === 'function') {
+          callEvent('discipline:ui:action', JSON.stringify({ type, payload, requestId }));
+        }
+
         setTimeout(() => {
-          window.removeEventListener('message', handler);
+          window.removeEventListener('discipline:ui:response', handler);
           resolve({ success: false, error: 'Request timeout' });
         }, REQUEST_TIMEOUT_MS);
       });
@@ -1342,6 +1348,7 @@
         submit: (data) => sendAction('witnesses:submit', data)
       },
       characters: {
+        me: () => sendAction('characters:me', {}),
         search: (query) => sendAction('characters:search', { query })
       },
       audit: {
@@ -1456,7 +1463,14 @@
             api.characters.search('')
           ]);
 
-          const cases = casesResult.data || [];
+          if (!casesResult.success || !charactersResult.success) {
+            showNotification('error', 'Error', (!casesResult.success ? casesResult.error : charactersResult.error) || 'Failed to load dashboard data');
+            document.getElementById('cardContent').innerHTML = '<div class="empty-state animate-in"><h3>Failed to load dashboard</h3><p>Please try again in a moment.</p></div>';
+            return;
+          }
+
+          const casesPage = casesResult.data || {};
+          const cases = casesPage.data || [];
           const openCases = cases.filter(c => c.status !== 'closed' && c.status !== 'archived').length;
           const myCases = cases.filter(c => c.reportedBy === state.currentUser?.id).length;
 
@@ -1466,7 +1480,7 @@
                 <div class="stat-card animate-in">
                   <div class="stat-icon">📋</div>
                   <div class="stat-info">
-                    <div class="stat-value">${casesResult.total || 0}</div>
+                    <div class="stat-value">${casesPage.total || 0}</div>
                     <div class="stat-label">Total Cases</div>
                   </div>
                 </div>
@@ -1521,7 +1535,7 @@
                     </tbody>
                   </table>
                 </div>
-                ${casesResult.total > 5 ? `<div style="text-align:center; margin-top:1rem;"><button class="btn btn-secondary" onclick="navigateTo('cases')">View All Cases</button></div>` : ''}
+                ${casesPage.total > 5 ? `<div style="text-align:center; margin-top:1rem;"><button class="btn btn-secondary" onclick="navigateTo('cases')">View All Cases</button></div>` : ''}
               </div>
             </div>
           `;
@@ -1539,7 +1553,13 @@
         showLoading(true);
         try {
           const result = await api.cases.list({}, page, 25);
-          state.cases = result.data;
+          if (!result.success) {
+            showNotification('error', 'Error', result.error || 'Failed to load cases');
+            document.getElementById('cardContent').innerHTML = '<div class="empty-state animate-in"><h3>Failed to load cases</h3><p>Please try again in a moment.</p></div>';
+            return;
+          }
+          const pageData = result.data || {};
+          state.cases = pageData.data || [];
           
           const html = `
             <div class="cases-page">
@@ -1559,7 +1579,7 @@
                     </tr>
                   </thead>
                   <tbody>
-                    ${result.data.map(c => `
+                    ${(pageData.data || []).map(c => `
                       <tr>
                         <td><strong>${c.caseNumber}</strong></td>
                         <td>${escapeHtml(c.title)}</td>
@@ -1580,8 +1600,8 @@
               </div>
               <div class="pagination">
                 <button class="pagination-btn" onclick="loadCasesPage(${page - 1})" ${page <= 1 ? 'disabled' : ''}>Previous</button>
-                <span class="pagination-info">Page ${result.page} of ${result.totalPages} (${result.total} total)</span>
-                <button class="pagination-btn" onclick="loadCasesPage(${page + 1})" ${page >= result.totalPages ? 'disabled' : ''}>Next</button>
+                <span class="pagination-info">Page ${pageData.page} of ${pageData.totalPages} (${pageData.total} total)</span>
+                <button class="pagination-btn" onclick="loadCasesPage(${page + 1})" ${page >= pageData.totalPages ? 'disabled' : ''}>Next</button>
               </div>
             </div>
           `;
@@ -1598,7 +1618,10 @@
         showLoading(true);
         try {
           if (state.cases.length === 0) {
-            await api.cases.list({}, 1, 100).then(r => state.cases = r.data);
+            await api.cases.list({}, 1, 100).then(r => {
+              state.cases = (r.data && r.data.data) || [];
+              if (!r.success) showNotification('error', 'Error', r.error || 'Failed to load cases');
+            });
           }
 
           const html = `
@@ -1632,6 +1655,11 @@
         showLoading(true);
         try {
           const result = await api.characters.search('');
+          if (!result.success) {
+            showNotification('error', 'Error', result.error || 'Failed to load characters');
+            document.getElementById('cardContent').innerHTML = '<div class="empty-state animate-in"><h3>Failed to load characters</h3><p>Please try again in a moment.</p></div>';
+            return;
+          }
           state.characters = result.data || [];
 
           const html = `
@@ -1693,6 +1721,12 @@
         showLoading(true);
         try {
           const result = await api.audit.list({}, page, 50);
+          if (!result.success) {
+            showNotification('error', 'Error', result.error || 'Failed to load audit log');
+            document.getElementById('cardContent').innerHTML = '<div class="empty-state animate-in"><h3>Failed to load audit log</h3><p>Please try again in a moment.</p></div>';
+            return;
+          }
+          const pageData = result.data || {};
           
           const html = `
             <div class="audit-page">
@@ -1708,7 +1742,7 @@
                     </tr>
                   </thead>
                   <tbody>
-                    ${result.data.map(log => `
+                    ${(pageData.data || []).map(log => `
                       <tr>
                         <td>${formatDate(log.createdAt)}</td>
                         <td><code>${escapeHtml(log.action)}</code></td>
@@ -1722,8 +1756,8 @@
               </div>
               <div class="pagination">
                 <button class="pagination-btn" onclick="loadAuditPage(${page - 1})" ${page <= 1 ? 'disabled' : ''}>Previous</button>
-                <span class="pagination-info">Page ${result.page} of ${result.totalPages} (${result.total} total)</span>
-                <button class="pagination-btn" onclick="loadAuditPage(${page + 1})" ${page >= result.totalPages ? 'disabled' : ''}>Next</button>
+                <span class="pagination-info">Page ${pageData.page} of ${pageData.totalPages} (${pageData.total} total)</span>
+                <button class="pagination-btn" onclick="loadAuditPage(${page + 1})" ${page >= pageData.totalPages ? 'disabled' : ''}>Next</button>
               </div>
             </div>
           `;
@@ -1861,6 +1895,8 @@
         // Witnesses were fetched in parallel with the case above
         if (witnessesResult.success && witnessesResult.data) {
           renderWitnesses(witnessesResult.data);
+        } else {
+          showNotification('error', 'Error', witnessesResult.error || 'Failed to load witnesses');
         }
       } catch (error) {
         showNotification('error', 'Error', 'Failed to load case');
@@ -2377,34 +2413,59 @@
       document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
           e.preventDefault();
-          window.parent.postMessage({ type: 'discipline:ui:close' }, '*');
+          if (typeof callEvent === 'function') callEvent('discipline:ui:close', JSON.stringify({}));
           closeModal();
         }
         if (e.key === 'F7') {
           e.preventDefault();
-          window.parent.postMessage({ type: 'discipline:ui:close' }, '*');
+          if (typeof callEvent === 'function') callEvent('discipline:ui:close', JSON.stringify({}));
         }
       });
 
-      // Listen for messages from parent
-      window.addEventListener('message', (event) => {
-        if (event.data.type === 'open') {
-          isUIOpen = true;
-          navigateTo(event.data.page || 'dashboard', event.data.data);
-        } else if (event.data.type === 'close') {
-          isUIOpen = false;
-        } else if (event.data.type === 'notification') {
-          showNotification(event.data.notification.type, event.data.notification.title, event.data.notification.message, event.data.notification.duration);
-        } else if (event.data.type === 'caseCreated') {
-          if (state.currentPage === 'cases') navigateTo('cases');
-          else if (state.currentPage === 'dashboard') navigateTo('dashboard');
-        } else if (event.data.type === 'uiResponse') {
-          // Handled by promise
+      // Listen for messages from parent (ArcaneMP Web.emit custom events)
+      window.addEventListener('discipline:open', (event) => {
+        const d = parseDetail(event);
+        isUIOpen = true;
+        navigateTo(d.page || 'dashboard', d.data || {});
+      });
+      window.addEventListener('discipline:close', () => {
+        isUIOpen = false;
+      });
+      window.addEventListener('discipline:notification', (event) => {
+        const d = parseDetail(event);
+        const notification = d.notification || d;
+        if (notification && notification.type) {
+          showNotification(notification.type, notification.title, notification.message, notification.duration);
         }
+      });
+      window.addEventListener('discipline:caseCreated', () => {
+        if (state.currentPage === 'cases') navigateTo('cases');
+        else if (state.currentPage === 'dashboard') navigateTo('dashboard');
       });
 
       // Signal ready
-      window.parent.postMessage({ type: 'discipline:ui:ready' }, '*');
+      if (typeof callEvent === 'function') callEvent('discipline:ui:ready', JSON.stringify({}));
+
+      // Load current character for the header badge (never leave "Loading...")
+      (async () => {
+        try {
+          const result = await api.characters.me();
+          const nameEl = document.getElementById('userName');
+          if (result && result.success && result.data) {
+            state.currentUser = result.data;
+            const name = `${result.data.firstName || ''} ${result.data.lastName || ''}`.trim();
+            if (nameEl) nameEl.textContent = name || 'Unknown';
+            const avatar = document.getElementById('userAvatar');
+            if (avatar && name) avatar.textContent = name.charAt(0).toUpperCase();
+          } else {
+            if (nameEl) nameEl.textContent = 'Unknown';
+            showNotification('error', 'Error', 'Could not load your character profile');
+          }
+        } catch (_) {
+          const nameEl = document.getElementById('userName');
+          if (nameEl) nameEl.textContent = 'Unknown';
+        }
+      })();
     });
 
     // Global state for UI

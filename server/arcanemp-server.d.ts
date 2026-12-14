@@ -23,6 +23,7 @@ declare namespace ArcaneMP {
     state: StateBag;
     inventory: PlayerInventory;
     sendChat(message: string): void;
+    emit(event: string, ...args: any[]): void;
     sendNotification(title: string, message: string, duration?: number): void;
     setControlOwnership(owned: boolean): void;
     kick(reason?: string): void;
@@ -102,6 +103,7 @@ declare namespace ArcaneMP {
   // Events
   const Events: {
     on(event: string, handler: (...args: any[]) => void): void;
+    onClient(event: string, handler: (...args: any[]) => void): void;
     off(event: string, handler: (...args: any[]) => void): void;
     emit(event: string, ...args: any[]): void;
     once(event: string, handler: (...args: any[]) => void): void;

@@ -13,6 +13,7 @@ console.log(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Server script loading...`);
 // ArcaneMP Server types (provided by runtime)
 declare const Events: {
   on(event: string, handler: (...args: any[]) => void): void;
+  onClient(event: string, handler: (...args: any[]) => void): void;
   off(event: string, handler: (...args: any[]) => void): void;
   emit(event: string, ...args: any[]): void;
   once(event: string, handler: (...args: any[]) => void): void;
@@ -30,6 +31,7 @@ declare global {
     accountId: string;
     nickname: string;
     sendChat(message: string): void;
+    emit(event: string, ...args: any[]): void;
   }
 }
 
@@ -103,36 +105,64 @@ Events.on('resourceStop', (resourceName: string) => {
   console.log(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Stopped`);
 });
 
-Events.on('playerConnected', (player: Player) => {
-  if (!isInitialized) return;
-  
-  const serverId = player.serverId || player.id;
-  let character = characterService.findByServerId(serverId);
-  
-  if (!character) {
-    character = characterService.register({
-      serverId,
-      accountId: player.accountId || null,
-      firstName: player.nickname || 'Unknown',
-      lastName: 'Student',
-      house: null,
-      year: null,
-      bloodStatus: null,
-      wandWood: null,
-      wandCore: null,
-      wandLength: null,
-      patronus: null,
-      bio: null,
-      avatarUrl: null,
-      isActive: true
-    });
-  }
+function linkPlayerCharacter(player: Player): Character | null {
+  if (!isInitialized) return null;
+  try {
+    const serverId = player.serverId || player.id;
+    let character = characterService.findByServerId(serverId);
 
-  player.disciplineCharacterId = character.id;
-  player.disciplineAccountId = character.accountId || undefined;
-  player.disciplinePermissions = permissionService.getEffectivePermissions(character.id);
-  player.disciplineRoles = characterService.getRoles(character.id).map(r => r.role);
-  player.disciplineIsAdmin = (player.disciplineRoles || []).includes('administrator');
+    if (!character) {
+      character = characterService.register({
+        serverId,
+        accountId: player.accountId || null,
+        firstName: player.nickname || 'Unknown',
+        lastName: 'Student',
+        house: null,
+        year: null,
+        bloodStatus: null,
+        wandWood: null,
+        wandCore: null,
+        wandLength: null,
+        patronus: null,
+        bio: null,
+        avatarUrl: null,
+        isActive: true
+      });
+    }
+
+    player.disciplineCharacterId = character.id;
+    player.disciplineAccountId = character.accountId || undefined;
+    player.disciplinePermissions = permissionService.getEffectivePermissions(character.id);
+    player.disciplineRoles = characterService.getRoles(character.id).map(r => r.role);
+    player.disciplineIsAdmin = (player.disciplineRoles || []).includes('administrator');
+    return character;
+  } catch (error) {
+    console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] linkPlayerCharacter failed for ${player.nickname}:`, error);
+    return null;
+  }
+}
+
+Events.on('playerConnected', (player: Player) => {
+  const character = linkPlayerCharacter(player);
+  if (!character) {
+    // Connected before initialization completed (or linking failed): retry.
+    let attempts = 0;
+    const retry = () => {
+      attempts++;
+      const linked = linkPlayerCharacter(player);
+      if (linked) {
+        console.log(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Player linked on retry: ${player.nickname}`);
+        return;
+      }
+      if (attempts >= 15) {
+        console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Could not link character for ${player.nickname} after retries`);
+        return;
+      }
+      setTimeout(retry, 2000);
+    };
+    setTimeout(retry, 2000);
+    return;
+  }
 
   auditService.log({
     action: 'login',
@@ -432,10 +462,22 @@ Events.on('discipline:admin:provision', (player: Player, data: { secret: string 
   }
 });
 
-Events.on('discipline:ui:action', (player: Player, action: { type: string; payload: any; requestId: string }) => {
-  if (!isInitialized) return;
-  
-  const character = getCharacterForPlayer(player);
+Events.onClient('discipline:ui:action', (player: Player, raw: any) => {
+  const action = parsePayload(raw);
+  if (!action || !action.requestId) {
+    console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Malformed discipline:ui:action from ${player.nickname} (missing requestId)`);
+    return;
+  }
+  if (!isInitialized) {
+    emitResponse(player, action.requestId, createErrorResponse('Server not ready'));
+    return;
+  }
+
+  let character = getCharacterForPlayer(player);
+  if (!character) {
+    // Lazy link: player connected before init or linking retry did not run yet.
+    character = linkPlayerCharacter(player);
+  }
   if (!character) {
     emitResponse(player, action.requestId, createErrorResponse('Character not found'));
     return;
@@ -447,16 +489,26 @@ Events.on('discipline:ui:action', (player: Player, action: { type: string; paylo
 function handleUIAction(player: Player, character: Character, action: { type: string; payload: any; requestId: string }): void {
   switch (action.type) {
     case 'cases:list': {
-      const filters = action.payload.filters || {};
-      const page = action.payload.page || 1;
-      const pageSize = action.payload.pageSize || 25;
-      const result = caseService.list(filters, page, pageSize);
-      emitResponse(player, action.requestId, createSuccessResponse(result));
+      try {
+        const filters = action.payload.filters || {};
+        const page = action.payload.page || 1;
+        const pageSize = action.payload.pageSize || 25;
+        const result = caseService.list(filters, page, pageSize);
+        emitResponse(player, action.requestId, createSuccessResponse(result));
+      } catch (error) {
+        console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] cases:list failed:`, error);
+        emitResponse(player, action.requestId, createErrorResponse(`Internal error: ${error instanceof Error ? error.message : 'Failed to list cases'}`));
+      }
       break;
     }
     case 'cases:get': {
-      const caseData = caseService.findById(action.payload.id);
-      emitResponse(player, action.requestId, createSuccessResponse(caseData));
+      try {
+        const caseData = caseService.findById(action.payload.id);
+        emitResponse(player, action.requestId, createSuccessResponse(caseData));
+      } catch (error) {
+        console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] cases:get failed:`, error);
+        emitResponse(player, action.requestId, createErrorResponse(`Internal error: ${error instanceof Error ? error.message : 'Failed to load case'}`));
+      }
       break;
     }
     case 'cases:create': {
@@ -521,8 +573,13 @@ function handleUIAction(player: Player, character: Character, action: { type: st
       break;
     }
     case 'witnesses:list': {
-      const witnesses = witnessService.findByCase(action.payload.caseId);
-      emitResponse(player, action.requestId, createSuccessResponse(witnesses));
+      try {
+        const witnesses = witnessService.findByCase(action.payload.caseId);
+        emitResponse(player, action.requestId, createSuccessResponse(witnesses));
+      } catch (error) {
+        console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] witnesses:list failed:`, error);
+        emitResponse(player, action.requestId, createErrorResponse(`Internal error: ${error instanceof Error ? error.message : 'Failed to list witnesses'}`));
+      }
       break;
     }
     case 'witnesses:submit': {
@@ -543,6 +600,22 @@ function handleUIAction(player: Player, character: Character, action: { type: st
       }
       break;
     }
+    case 'characters:me': {
+      try {
+        emitResponse(player, action.requestId, createSuccessResponse({
+          id: character.id,
+          firstName: character.firstName,
+          lastName: character.lastName,
+          house: character.house,
+          year: character.year,
+          isActive: character.isActive
+        }));
+      } catch (error) {
+        console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] characters:me failed:`, error);
+        emitResponse(player, action.requestId, createErrorResponse(`Internal error: ${error instanceof Error ? error.message : 'Failed to load character'}`));
+      }
+      break;
+    }
     case 'characters:search': {
       if (!checkPermission(player, 'discipline.character.read')) {
         emitResponse(player, action.requestId, createErrorResponse('Insufficient permissions'));
@@ -557,8 +630,13 @@ function handleUIAction(player: Player, character: Character, action: { type: st
         emitResponse(player, action.requestId, createErrorResponse('Insufficient permissions'));
         return;
       }
-      const result = auditService.findAll(action.payload.filters || {}, action.payload.page || 1, action.payload.pageSize || 50);
-      emitResponse(player, action.requestId, createSuccessResponse(result));
+      try {
+        const result = auditService.findAll(action.payload.filters || {}, action.payload.page || 1, action.payload.pageSize || 50);
+        emitResponse(player, action.requestId, createSuccessResponse(result));
+      } catch (error) {
+        console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] audit:list failed:`, error);
+        emitResponse(player, action.requestId, createErrorResponse(`Internal error: ${error instanceof Error ? error.message : 'Failed to load audit log'}`));
+      }
       break;
     }
     case 'permissions:grant': {
@@ -602,12 +680,29 @@ function handleUIAction(player: Player, character: Character, action: { type: st
   }
 }
 
+function parsePayload(raw: any): any {
+  if (raw && typeof raw === 'object') return raw;
+  try {
+    return JSON.parse(String(raw || '{}')) || {};
+  } catch {
+    return {};
+  }
+}
+
 function emitResponse(player: Player, requestId: string, response: ApiResponse): void {
-  Events.emit('discipline:ui:response', player, requestId, response);
+  try {
+    player.emit('discipline:ui:response', JSON.stringify({ requestId, response }));
+  } catch (error) {
+    console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] emitResponse failed:`, error);
+  }
 }
 
 function emitNotification(player: Player, notification: any): void {
-  Events.emit('discipline:notification', player, notification);
+  try {
+    player.emit('discipline:notification', JSON.stringify(notification));
+  } catch (error) {
+    console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] emitNotification failed:`, error);
+  }
 }
 
 Events.on('chatCommand', (player: Player, _message: string, command: string, args: string[]) => {
@@ -618,7 +713,11 @@ Events.on('chatCommand', (player: Player, _message: string, command: string, arg
   
   switch (subcommand) {
     case 'ui':
-      Events.emit('discipline:ui:open', player, 'dashboard');
+      try {
+        player.emit('discipline:ui:open', JSON.stringify({ page: 'dashboard' }));
+      } catch (error) {
+        console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] ui open emit failed:`, error);
+      }
       break;
     case 'cases':
       if (args[1] === 'list') {
