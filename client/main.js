@@ -86,7 +86,7 @@ Events.on('resourceStart', (resourceName) => {
             x: 0,
             y: 0,
             zIndex: 200,
-            visible: true,
+            visible: false,
             focus: false
         });
         Web.on(webview, 'discipline:ui:action', handleUIAction);
@@ -112,6 +112,11 @@ Events.on('resourceStop', (resourceName) => {
         Web.destroyView(webview);
         webview = null;
     }
+    if (pendingRequests.size > 0) {
+        const resolvers = Array.from(pendingRequests.values());
+        pendingRequests.clear();
+        resolvers.forEach((resolve) => resolve({ success: false, error: 'UI closed' }));
+    }
     pageReady = false;
     pendingEmits = [];
     isUIOpen = false;
@@ -122,6 +127,15 @@ Events.on('discipline:ui:open', (raw) => {
 });
 Events.on('discipline:ui:close', () => {
     closeUI();
+});
+Events.on('discipline:ui:toggle', (raw) => {
+    if (isUIOpen) {
+        closeUI();
+    }
+    else {
+        const d = parsePayload(raw);
+        openUI(d.page || 'dashboard', d.data);
+    }
 });
 Events.on('discipline:ui:update', (page, data) => {
     if (webview && isUIOpen) {
@@ -173,7 +187,7 @@ Events.on('discipline:ui:response', (raw) => {
         resolver(response);
     }
     // Forward response to webview so UI can resolve its promise
-    if (webview) {
+    if (webview && isUIOpen) {
         emitToView('discipline:ui:response', { requestId, response });
     }
 });
@@ -185,15 +199,48 @@ function openUI(page, data) {
     if (!webview)
         return;
     isUIOpen = true;
+    try {
+        Web.showView(webview);
+    }
+    catch (error) {
+        console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] showView failed:`, error);
+    }
     emitToView('discipline:open', { page, data });
-    Web.focusView(webview, true);
+    try {
+        Web.focusView(webview, true);
+    }
+    catch (error) {
+        console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] focusView(true) failed:`, error);
+    }
 }
 function closeUI() {
+    isUIOpen = false;
+    pendingEmits = [];
+    if (pendingRequests.size > 0) {
+        const resolvers = Array.from(pendingRequests.values());
+        pendingRequests.clear();
+        resolvers.forEach((resolve) => resolve({ success: false, error: 'UI closed' }));
+    }
     if (!webview)
         return;
-    isUIOpen = false;
-    emitToView('discipline:close', {});
-    Web.focusView(webview, false);
+    try {
+        emitToView('discipline:close', {});
+    }
+    catch (error) {
+        console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] emit close failed:`, error);
+    }
+    try {
+        Web.focusView(webview, false);
+    }
+    catch (error) {
+        console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] focusView(false) failed:`, error);
+    }
+    try {
+        Web.hideView(webview);
+    }
+    catch (error) {
+        console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] hideView failed:`, error);
+    }
 }
 function generateRequestId() {
     return `req_${++requestIdCounter}_${Date.now()}`;
@@ -260,7 +307,7 @@ function registerKeybinds() {
             closeUI();
         }
         else {
-            Events.emit('discipline:ui:open');
+            openUI('dashboard');
         }
     });
 }

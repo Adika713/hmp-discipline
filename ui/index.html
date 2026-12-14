@@ -53,34 +53,31 @@
 
     body {
       font-family: 'EB Garamond', Georgia, serif;
-      background: var(--parchment);
+      background: transparent;
       color: var(--ink);
       min-height: 100vh;
       overflow: hidden;
       line-height: 1.6;
-    }
-
-    body::before {
-      content: '';
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      background-image: 
-        radial-gradient(ellipse at 20% 20%, rgba(201, 168, 76, 0.03) 0%, transparent 50%),
-        radial-gradient(ellipse at 80% 80%, rgba(139, 26, 26, 0.03) 0%, transparent 50%);
-      pointer-events: none;
-      z-index: -1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
 
     .app {
       display: flex;
       flex-direction: column;
-      height: 100vh;
-      max-width: 1400px;
+      width: min(1280px, 92vw);
+      height: min(800px, 88vh);
+      max-width: 1280px;
+      max-height: 800px;
       margin: 0 auto;
       padding: 0;
+      position: relative;
+      overflow: hidden;
+      background: var(--parchment);
+      border: 2px solid var(--gold);
+      border-radius: 16px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
     }
 
     /* Header */
@@ -562,7 +559,7 @@
 
     /* Modals */
     .modal-overlay {
-      position: fixed;
+      position: absolute;
       top: 0;
       left: 0;
       right: 0;
@@ -648,7 +645,7 @@
 
     /* Notifications */
     .notification-container {
-      position: fixed;
+      position: absolute;
       top: 5rem;
       right: 1.5rem;
       z-index: 2000;
@@ -759,7 +756,7 @@
 
     /* Loading */
     .loading-overlay {
-      position: fixed;
+      position: absolute;
       top: 0;
       left: 0;
       right: 0;
@@ -1070,7 +1067,7 @@
 
       .sidebar {
         width: 100%;
-        position: fixed;
+        position: absolute;
         bottom: 0;
         left: 0;
         right: 0;
@@ -1163,6 +1160,7 @@
             <line x1="3" y1="18" x2="21" y2="18"></line>
           </svg>
         </button>
+        <button class="btn-icon" id="uiCloseBtn" aria-label="Close window">&times;</button>
       </div>
     </header>
 
@@ -1266,23 +1264,23 @@
         </div>
       </div>
     </main>
-  </div>
 
-  <div class="modal-overlay" id="modalOverlay">
-    <div class="modal" id="modal">
-      <div class="modal-header">
-        <h3 class="modal-title" id="modalTitle">Modal Title</h3>
-        <button class="modal-close" id="modalClose" aria-label="Close modal">&times;</button>
+    <div class="modal-overlay" id="modalOverlay">
+      <div class="modal" id="modal">
+        <div class="modal-header">
+          <h3 class="modal-title" id="modalTitle">Modal Title</h3>
+          <button class="modal-close" id="modalClose" aria-label="Close modal">&times;</button>
+        </div>
+        <div class="modal-body" id="modalBody"></div>
+        <div class="modal-footer" id="modalFooter"></div>
       </div>
-      <div class="modal-body" id="modalBody"></div>
-      <div class="modal-footer" id="modalFooter"></div>
     </div>
-  </div>
 
-  <div class="notification-container" id="notificationContainer"></div>
+    <div class="notification-container" id="notificationContainer"></div>
 
-  <div class="loading-overlay" id="loadingOverlay">
-    <div class="loading-spinner"></div>
+    <div class="loading-overlay" id="loadingOverlay">
+      <div class="loading-spinner"></div>
+    </div>
   </div>
 
   <script>
@@ -1309,28 +1307,51 @@
       try { return JSON.parse(String(raw || '{}')) || {}; } catch (_) { return {}; }
     }
 
+    const pendingPageRequests = new Map();
+
+    function cancelPendingPageRequests() {
+      pendingPageRequests.forEach((entry) => {
+        window.removeEventListener('discipline:ui:response', entry.handler);
+        clearTimeout(entry.timer);
+      });
+      pendingPageRequests.clear();
+    }
+
+    function requestUIClose() {
+      try { cancelPendingPageRequests(); } catch (_) {}
+      try { closeModal(); } catch (_) {}
+      try { showLoading(false); } catch (_) {}
+      isUIOpen = false;
+      if (typeof callEvent === 'function') callEvent('discipline:ui:close', JSON.stringify({}));
+    }
+
     function sendAction(type, payload) {
       return new Promise((resolve) => {
         const requestId = `req_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-        
+
         const handler = (event) => {
           const d = parseDetail(event);
           if (d && d.requestId === requestId) {
             window.removeEventListener('discipline:ui:response', handler);
+            clearTimeout(timer);
+            pendingPageRequests.delete(requestId);
             resolve(d.response);
           }
         };
 
         window.addEventListener('discipline:ui:response', handler);
 
+        const timer = setTimeout(() => {
+          window.removeEventListener('discipline:ui:response', handler);
+          pendingPageRequests.delete(requestId);
+          resolve({ success: false, error: 'Request timeout' });
+        }, REQUEST_TIMEOUT_MS);
+
+        pendingPageRequests.set(requestId, { handler, timer });
+
         if (typeof callEvent === 'function') {
           callEvent('discipline:ui:action', JSON.stringify({ type, payload, requestId }));
         }
-
-        setTimeout(() => {
-          window.removeEventListener('discipline:ui:response', handler);
-          resolve({ success: false, error: 'Request timeout' });
-        }, REQUEST_TIMEOUT_MS);
       });
     }
 
@@ -2407,6 +2428,9 @@
         document.getElementById('sidebar').classList.toggle('open');
       });
 
+      const uiCloseBtn = document.getElementById('uiCloseBtn');
+      if (uiCloseBtn) uiCloseBtn.addEventListener('click', requestUIClose);
+
       // Modal close
       document.getElementById('modalClose').addEventListener('click', closeModal);
       document.getElementById('modalOverlay').addEventListener('click', (e) => {
@@ -2417,12 +2441,12 @@
       document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
           e.preventDefault();
-          if (typeof callEvent === 'function') callEvent('discipline:ui:close', JSON.stringify({}));
-          closeModal();
-        }
-        if (e.key === 'F7') {
-          e.preventDefault();
-          if (typeof callEvent === 'function') callEvent('discipline:ui:close', JSON.stringify({}));
+          const overlay = document.getElementById('modalOverlay');
+          if (overlay && overlay.classList.contains('open')) {
+            closeModal();
+          } else {
+            requestUIClose();
+          }
         }
       });
 
@@ -2430,9 +2454,14 @@
       window.addEventListener('discipline:open', (event) => {
         const d = parseDetail(event);
         isUIOpen = true;
+        try { showLoading(false); } catch (_) {}
+        if (!state.currentUser) loadCurrentUser();
         navigateTo(d.page || 'dashboard', d.data || {});
       });
       window.addEventListener('discipline:close', () => {
+        try { cancelPendingPageRequests(); } catch (_) {}
+        try { closeModal(); } catch (_) {}
+        try { showLoading(false); } catch (_) {}
         isUIOpen = false;
       });
       window.addEventListener('discipline:notification', (event) => {
@@ -2494,7 +2523,7 @@
       if (typeof callEvent === 'function') callEvent('discipline:ui:ready', JSON.stringify({}));
 
       // Load current character for the header badge (never leave "Loading...")
-      (async () => {
+      async function loadCurrentUser() {
         try {
           const result = await api.characters.me();
           const nameEl = document.getElementById('userName');
@@ -2512,7 +2541,9 @@
           const nameEl = document.getElementById('userName');
           if (nameEl) nameEl.textContent = 'Unknown';
         }
-      })();
+      }
+
+      loadCurrentUser();
     });
 
     // Global state for UI

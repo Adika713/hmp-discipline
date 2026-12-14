@@ -773,7 +773,7 @@ Events.on('chatCommand', (player: Player, _message: string, command: string, arg
   switch (subcommand) {
     case 'ui':
       try {
-        player.emit('discipline:ui:open', JSON.stringify({ page: 'dashboard' }));
+        player.emit('discipline:ui:toggle', JSON.stringify({ page: 'dashboard' }));
       } catch (error) {
         console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] ui open emit failed:`, error);
       }
