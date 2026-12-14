@@ -69,15 +69,15 @@ class CharacterService {
         return this.characters.search(query, limit);
     }
     list(activeOnly = true, page = 1, pageSize = 25) {
-        const all = this.characters.findAll(activeOnly, pageSize * 10, 0);
-        const start = (page - 1) * pageSize;
-        const end = start + pageSize;
+        const safePage = Math.max(1, parseInt(String(page), 10) || 1);
+        const safePageSize = Math.max(1, parseInt(String(pageSize), 10) || 25);
+        const total = this.characters.getCount(activeOnly);
         return {
-            data: all.slice(start, end),
-            total: this.characters.getCount(activeOnly),
-            page,
-            pageSize,
-            totalPages: Math.ceil(this.characters.getCount(activeOnly) / pageSize)
+            data: this.characters.findAll(activeOnly, safePageSize, (safePage - 1) * safePageSize),
+            total,
+            page: safePage,
+            pageSize: safePageSize,
+            totalPages: Math.ceil(total / safePageSize)
         };
     }
     update(characterId, updates) {
@@ -193,7 +193,9 @@ class CaseService {
         return this.cases.findByCaseNumber(caseNumber);
     }
     list(filters = {}, page = 1, pageSize = 25) {
-        return this.cases.findAll(filters, page, pageSize);
+        const safePage = Math.max(1, parseInt(String(page), 10) || 1);
+        const safePageSize = Math.max(1, parseInt(String(pageSize), 10) || 25);
+        return this.cases.findAll(filters, safePage, safePageSize);
     }
     update(id, updates, actorId, actorName) {
         const existing = this.cases.findById(id);

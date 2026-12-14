@@ -83,15 +83,15 @@ export class CharacterService {
   }
 
   list(activeOnly: boolean = true, page: number = 1, pageSize: number = 25): PaginatedResponse<Character> {
-    const all = this.characters.findAll(activeOnly, pageSize * 10, 0);
-    const start = (page - 1) * pageSize;
-    const end = start + pageSize;
+    const safePage = Math.max(1, parseInt(String(page), 10) || 1);
+    const safePageSize = Math.max(1, parseInt(String(pageSize), 10) || 25);
+    const total = this.characters.getCount(activeOnly);
     return {
-      data: all.slice(start, end),
-      total: this.characters.getCount(activeOnly),
-      page,
-      pageSize,
-      totalPages: Math.ceil(this.characters.getCount(activeOnly) / pageSize)
+      data: this.characters.findAll(activeOnly, safePageSize, (safePage - 1) * safePageSize),
+      total,
+      page: safePage,
+      pageSize: safePageSize,
+      totalPages: Math.ceil(total / safePageSize)
     };
   }
 
@@ -230,7 +230,9 @@ export class CaseService {
   }
 
   list(filters: CaseFilters = {}, page: number = 1, pageSize: number = 25): PaginatedResponse<Case> {
-    return this.cases.findAll(filters, page, pageSize);
+    const safePage = Math.max(1, parseInt(String(page), 10) || 1);
+    const safePageSize = Math.max(1, parseInt(String(pageSize), 10) || 25);
+    return this.cases.findAll(filters, safePage, safePageSize);
   }
 
   update(id: string, updates: Partial<Case>, actorId: string, actorName: string): Case | null {

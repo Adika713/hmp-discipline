@@ -118,6 +118,7 @@ These are primarily for reference; actual server binding is controlled by Arcane
 | `defaultPage` | string | `dashboard` | Page to show on UI open |
 | `theme` | string | `system` | `light`, `dark`, or `system` (follows OS) |
 | `language` | string | `en` | UI language code |
+| `requestTimeoutMs` | number | `30000` | Timeout (ms) for UI-to-server requests in `sendUIAction`/`sendAction`; kept as a safety net if the server does not respond. The client/CEF page mirror this default from `config/default.json` when the config file cannot be read directly, so keep them in sync if you change it |
 
 ### Available Pages
 

@@ -1286,6 +1286,10 @@
   </div>
 
   <script>
+    // Mirrors ui.requestTimeoutMs in config/default.json (the CEF page cannot
+    // read the server config file directly, so keep this value in sync).
+    const REQUEST_TIMEOUT_MS = 30000;
+
     // Global state
     const state = {
       currentPage: 'dashboard',
@@ -1319,7 +1323,7 @@
         setTimeout(() => {
           window.removeEventListener('message', handler);
           resolve({ success: false, error: 'Request timeout' });
-        }, 10000);
+        }, REQUEST_TIMEOUT_MS);
       });
     }
 
@@ -1768,7 +1772,10 @@
     window.viewCase = async (id) => {
       showLoading(true);
       try {
-        const result = await api.cases.get(id);
+        const [result, witnessesResult] = await Promise.all([
+          api.cases.get(id),
+          api.witnesses.list(id)
+        ]);
         if (!result.success || !result.data) {
           showNotification('error', 'Error', 'Case not found');
           return;
@@ -1851,8 +1858,7 @@
 
         document.getElementById('cardContent').innerHTML = html;
         
-        // Load witnesses
-        const witnessesResult = await api.witnesses.list(c.id);
+        // Witnesses were fetched in parallel with the case above
         if (witnessesResult.success && witnessesResult.data) {
           renderWitnesses(witnessesResult.data);
         }

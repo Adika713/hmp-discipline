@@ -134,7 +134,8 @@ function getDefaultConfig() {
             enabled: true,
             defaultPage: 'dashboard',
             theme: 'system',
-            language: 'en'
+            language: 'en',
+            requestTimeoutMs: 30000
         },
         integrations: {
             discord: {

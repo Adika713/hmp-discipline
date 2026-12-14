@@ -9,10 +9,41 @@ let isUIOpen = false;
 let pendingRequests = new Map<string, (response: ApiResponse) => void>();
 let requestIdCounter = 0;
 
+// Mirrors ui.requestTimeoutMs in config/default.json (default 30000).
+const DEFAULT_REQUEST_TIMEOUT_MS = 30000;
+let requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS;
+
+function loadRequestTimeoutMs(): void {
+  try {
+    const req = (globalThis as any).require;
+    if (typeof req !== 'function') return;
+    const fs = req('fs');
+    const candidates = [
+      'resources/hmp-hogwarts-discipline/config/default.json',
+      'config/default.json'
+    ];
+    for (const path of candidates) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(path, 'utf-8'));
+        const value = parseInt(String(parsed?.ui?.requestTimeoutMs), 10);
+        if (Number.isFinite(value) && value > 0) {
+          requestTimeoutMs = value;
+          return;
+        }
+      } catch {
+        // Try the next candidate path.
+      }
+    }
+  } catch {
+    // Client runtime without fs/require: keep the mirrored config default.
+  }
+}
+
 Events.on('resourceStart', (resourceName: string) => {
   if (resourceName !== DISCIPLINE_CONSTANTS.RESOURCE_NAME) return;
 
   try {
+    loadRequestTimeoutMs();
     webview = Web.createView(DISCIPLINE_URL, {
       width: 0,
       height: 0,
@@ -139,7 +170,7 @@ export function sendUIAction(type: string, payload: Record<string, unknown>): Pr
         pendingRequests.delete(requestId);
         resolve({ success: false, error: 'Request timeout' });
       }
-    }, 10000);
+    }, requestTimeoutMs);
   });
 }
 

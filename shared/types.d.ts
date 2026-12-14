@@ -41,6 +41,7 @@ export interface UIConfig {
     defaultPage: UIPages;
     theme: 'light' | 'dark' | 'system';
     language: string;
+    requestTimeoutMs?: number;
 }
 export interface IntegrationConfig {
     discord: {
