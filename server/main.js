@@ -42,9 +42,12 @@ async function initialize() {
     }
 }
 function getCharacterForPlayer(player) {
-    if (!player.disciplineCharacterId)
-        return null;
-    return characterService.findById(player.disciplineCharacterId);
+    if (player.disciplineCharacterId) {
+        const character = characterService.findById(player.disciplineCharacterId);
+        if (character)
+            return character;
+    }
+    return linkPlayerCharacter(player);
 }
 function getPlayerPermissions(player) {
     if (!player.disciplineCharacterId)
@@ -728,6 +731,17 @@ Events.on('chatCommand', (player, _message, command, args) => {
                 player.sendChat(msg);
             }
             break;
+        case 'link': {
+            const character = getCharacterForPlayer(player);
+            if (!character) {
+                console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] /discipline link failed for ${player.nickname}`);
+                player.sendChat('Failed: Character not found - see server log');
+                break;
+            }
+            const roles = characterService.getRoles(character.id).map(r => r.role);
+            player.sendChat(`Linked character: ${character.firstName} ${character.lastName} (${character.id}) roles: ${roles.join(', ') || 'none'}`);
+            break;
+        }
         case 'provision':
             if (args[1] === 'create') {
                 try {
@@ -770,6 +784,7 @@ Events.on('chatCommand', (player, _message, command, args) => {
             player.sendChat('/discipline cases list - List recent cases');
             player.sendChat('/discipline provision create - Create admin provisioning secret');
             player.sendChat('/discipline provision <secret> - Use provisioning secret');
+            player.sendChat('/discipline link - Link (or show) your discipline character');
             break;
     }
 });
