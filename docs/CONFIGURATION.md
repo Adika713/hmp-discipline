@@ -1,0 +1,377 @@
+# Configuration Guide
+
+## Overview
+
+The Hogwarts Disciplinary System uses a layered configuration system:
+
+1. **Default configuration** (`config/default.json`) - Built-in defaults
+2. **Local configuration** (`config/local.json`) - Server-specific overrides (create this)
+3. **Database configuration** - Runtime changes via UI or API
+4. **Environment variables** - For secrets and bootstrap
+
+## Configuration Files
+
+### Default Configuration (`config/default.json`)
+
+```json
+{
+  "database": {
+    "filename": "hmp-hogwarts-discipline.db",
+    "enableWAL": true,
+    "busyTimeout": 5000,
+    "migrationsTable": "schema_migrations"
+  },
+  "server": {
+    "port": 27015,
+    "host": "0.0.0.0",
+    "resourceName": "hmp-hogwarts-discipline"
+  },
+  "ui": {
+    "enabled": true,
+    "defaultPage": "dashboard",
+    "theme": "system",
+    "language": "en"
+  },
+  "integrations": {
+    "discord": {
+      "enabled": false,
+      "webhookUrl": "",
+      "events": [
+        "case_created",
+        "case_closed",
+        "witness_added",
+        "admin_provisioned"
+      ]
+    },
+    "externalCharacter": {
+      "enabled": false,
+      "resourceName": "",
+      "exportName": ""
+    }
+  },
+  "adminBootstrapSecret": "",
+  "logLevel": "info"
+}
+```
+
+### Local Configuration (`config/local.json`)
+
+Create this file to override defaults. Only include keys you want to change:
+
+```json
+{
+  "database": {
+    "filename": "data/discipline.db",
+    "enableWAL": true
+  },
+  "ui": {
+    "theme": "dark",
+    "language": "en"
+  },
+  "integrations": {
+    "discord": {
+      "enabled": true,
+      "webhookUrl": "https://discord.com/api/webhooks/YOUR_WEBHOOK",
+      "events": ["case_created", "case_closed", "witness_added"]
+    }
+  },
+  "logLevel": "debug"
+}
+```
+
+## Database Configuration
+
+| Setting | Type | Default | Description |
+|---------|------|---------|-------------|
+| `filename` | string | `hmp-hogwarts-discipline.db` | Database file path (relative to server working directory) |
+| `enableWAL` | boolean | `true` | Enable Write-Ahead Logging for better concurrency |
+| `busyTimeout` | number | `5000` | Milliseconds to wait for locked database |
+| `migrationsTable` | string | `schema_migrations` | Table name for migration tracking |
+
+### WAL Mode
+
+**Enabled (default):** Better for multi-player servers, allows concurrent reads during writes.
+
+**Disabled:** Use when database is on network filesystem (NFS, SMB) where WAL doesn't work reliably.
+
+### File Location
+
+- Relative paths resolve from server working directory
+- Use absolute paths for clarity: `/opt/arcanemp/data/discipline.db`
+- Ensure directory exists and is writable by server process
+
+## Server Configuration
+
+| Setting | Type | Default | Description |
+|---------|------|---------|-------------|
+| `port` | number | `27015` | Server port (informational) |
+| `host` | string | `0.0.0.0` | Bind address (informational) |
+| `resourceName` | string | `hmp-hogwarts-discipline` | Resource identifier |
+
+These are primarily for reference; actual server binding is controlled by ArcaneMP's `server.json`.
+
+## UI Configuration
+
+| Setting | Type | Default | Description |
+|---------|------|---------|-------------|
+| `enabled` | boolean | `true` | Enable/disable CEF UI |
+| `defaultPage` | string | `dashboard` | Page to show on UI open |
+| `theme` | string | `system` | `light`, `dark`, or `system` (follows OS) |
+| `language` | string | `en` | UI language code |
+
+### Available Pages
+
+- `dashboard` - Overview with stats and recent cases
+- `cases` - Case list with filters and pagination
+- `case_detail` - Full case view with evidence/witnesses
+- `case_create` - New case form
+- `case_edit` - Edit existing case
+- `witnesses` - Witness statements for selected case
+- `witness_create` - Submit witness statement
+- `characters` - Character search and profiles
+- `character_detail` - Full character profile
+- `permissions` - Role and permission management
+- `audit_log` - Audit log viewer
+- `settings` - System configuration (admin only)
+
+## Discord Integration
+
+Enable to send notifications to Discord channels via webhooks.
+
+### Configuration
+
+```json
+{
+  "integrations": {
+    "discord": {
+      "enabled": true,
+      "webhookUrl": "https://discord.com/api/webhooks/WEBHOOK_ID/WEBHOOK_TOKEN",
+      "events": [
+        "case_created",
+        "case_updated",
+        "case_assigned",
+        "case_closed",
+        "witness_added",
+        "witness_verified",
+        "admin_provisioned"
+      ]
+    }
+  }
+}
+```
+
+### Creating a Webhook
+
+1. Open Discord Server Settings → Integrations → Webhooks
+2. Click "New Webhook"
+3. Name it (e.g., "Hogwarts Discipline")
+4. Select channel for notifications
+5. Copy Webhook URL
+6. Paste into `webhookUrl` config
+
+### Event Payloads
+
+All events send a JSON payload with:
+```json
+{
+  "event": "case_created",
+  "timestamp": 1702567890123,
+  "data": { /* event-specific data */ }
+}
+```
+
+### Example: Case Created
+
+```json
+{
+  "event": "case_created",
+  "timestamp": 1702567890123,
+  "data": {
+    "caseNumber": "DISC-241214-0001",
+    "title": "Curfew Violation",
+    "caseType": "curfew_violation",
+    "priority": 2,
+    "reportedBy": "Minerva McGonagall",
+    "subjectCharacterId": "char-123"
+  }
+}
+```
+
+## External Character Framework Integration
+
+If using another character framework (e.g., custom roleplay system), you can integrate it for character lookups.
+
+### Configuration
+
+```json
+{
+  "integrations": {
+    "externalCharacter": {
+      "enabled": true,
+      "resourceName": "my-character-framework",
+      "exportName": "getCharacter"
+    }
+  }
+}
+```
+
+### Required Export
+
+The external resource must export a function:
+
+```javascript
+// In external resource (server-side)
+Exports.add('getCharacter', (serverId) => {
+  // Return character data or null
+  return {
+    id: 'char-uuid',
+    serverId: 'server-123',
+    firstName: 'Harry',
+    lastName: 'Potter',
+    house: 'Gryffindor',
+    // ... other fields
+  };
+});
+```
+
+### Usage
+
+When enabled, the system will:
+1. Check internal database first
+2. If not found, call external export with `serverId`
+3. Cache result for session
+4. Use for case subjects, witnesses, etc.
+
+## Admin Bootstrap Secret
+
+For initial server setup without any administrators.
+
+### Setting via Environment Variable
+
+```bash
+# Linux/macOS
+export HMP_DISCIPLINE_ADMIN_BOOTSTRAP="your-super-secret-key-here"
+
+# Windows PowerShell
+$env:HMP_DISCIPLINE_ADMIN_BOOTSTRAP = "your-super-secret-key-here"
+```
+
+### Setting via Config File
+
+```json
+{
+  "adminBootstrapSecret": "your-super-secret-key-here"
+}
+```
+
+### Usage
+
+1. Set the bootstrap secret before first server start
+2. Join server with desired admin character
+3. Use chat command: `/discipline provision your-super-secret-key-here`
+4. Character receives Administrator role
+5. **Remove bootstrap secret after use** (security)
+
+### Security Notes
+
+- Use long, random string (32+ characters)
+- Never commit to version control
+- Use environment variables in production
+- Rotate periodically if needed
+
+## Log Levels
+
+| Level | Description |
+|-------|-------------|
+| `debug` | Verbose debugging info |
+| `info` | General operational info (default) |
+| `warn` | Warning conditions |
+| `error` | Error conditions only |
+
+Set via config or environment:
+
+```json
+{
+  "logLevel": "debug"
+}
+```
+
+## Runtime Configuration Changes
+
+Some settings can be changed at runtime via the Admin UI (Settings page) or API:
+
+### Via UI
+1. Open UI as Administrator
+2. Navigate to Settings page
+3. Modify settings
+4. Click Save
+
+### Via API (Server Events)
+
+```javascript
+// From server script
+Events.emit('discipline:config:set', 'case_auto_assign', true);
+```
+
+### Config Keys Available at Runtime
+
+| Key | Type | Description |
+|-----|------|-------------|
+| `case_auto_assign` | boolean | Auto-assign new cases |
+| `case_notify_assigned` | boolean | Notify on assignment |
+| `case_notify_updates` | boolean | Notify on case updates |
+| `witness_require_verification` | boolean | Require witness verification |
+| `audit_retention_days` | number | Days to keep audit logs |
+| `max_cases_per_page` | number | Default page size |
+| `character_name_format` | string | Display format template |
+
+## Configuration Precedence
+
+1. **Environment variables** (highest)
+2. **Database config** (runtime changes via UI/API)
+3. **Local config** (`config/local.json`)
+4. **Default config** (`config/default.json`) (lowest)
+
+## Example Production Config
+
+```json
+{
+  "database": {
+    "filename": "/opt/arcanemp/data/hmp-hogwarts-discipline.db",
+    "enableWAL": true,
+    "busyTimeout": 10000
+  },
+  "ui": {
+    "enabled": true,
+    "defaultPage": "dashboard",
+    "theme": "dark",
+    "language": "en"
+  },
+  "integrations": {
+    "discord": {
+      "enabled": true,
+      "webhookUrl": "https://discord.com/api/webhooks/...",
+      "events": ["case_created", "case_closed", "witness_added", "admin_provisioned"]
+    },
+    "externalCharacter": {
+      "enabled": false,
+      "resourceName": "",
+      "exportName": ""
+    }
+  },
+  "logLevel": "info"
+}
+```
+
+## Security Checklist
+
+- [ ] Use environment variable for `adminBootstrapSecret`
+- [ ] Store Discord webhook URL securely (not in git)
+- [ ] Use absolute database path outside web root
+- [ ] Ensure database directory permissions: `700` (owner only)
+- [ ] Enable WAL mode for production
+- [ ] Set appropriate `busyTimeout` for your load
+- [ ] Configure audit retention per compliance requirements
+- [ ] Disable `externalCharacter` if not used
+- [ ] Use `logLevel: "warn"` or `"error"` in production
+- [ ] Regular database backups configured

@@ -1,0 +1,274 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.DatabaseManager = void 0;
+exports.getDatabaseManager = getDatabaseManager;
+exports.initializeDatabase = initializeDatabase;
+exports.closeDatabase = closeDatabase;
+const path_1 = require("path");
+const fs_1 = require("fs");
+const utils_1 = require("../../shared/utils");
+let SQL = null;
+async function loadSqlJs() {
+    if (!SQL) {
+        try {
+            const initSqlJs = await import('sql.js');
+            SQL = await initSqlJs.default();
+        }
+        catch (error) {
+            console.error('[hmp-hogwarts-discipline] Failed to load sql.js:', error);
+            throw new Error('sql.js failed to load');
+        }
+    }
+}
+class SqlJsStatement {
+    stmt;
+    db;
+    boundParams = [];
+    constructor(stmt, db) {
+        this.stmt = stmt;
+        this.db = db;
+    }
+    bind(...params) {
+        this.boundParams = params;
+        return this;
+    }
+    run(...params) {
+        if (params.length > 0) {
+            this.stmt.bind(params);
+        }
+        else if (this.boundParams.length > 0) {
+            this.stmt.bind(this.boundParams);
+        }
+        this.stmt.step();
+        const changes = this.db.getChanges();
+        this.stmt.free();
+        return { changes, lastInsertRowid: 0 };
+    }
+    get(...params) {
+        if (params.length > 0) {
+            this.stmt.bind(params);
+        }
+        else if (this.boundParams.length > 0) {
+            this.stmt.bind(this.boundParams);
+        }
+        if (this.stmt.step()) {
+            const row = this.stmt.getAsObject();
+            this.stmt.free();
+            return row;
+        }
+        this.stmt.free();
+        return undefined;
+    }
+    all(...params) {
+        if (params.length > 0) {
+            this.stmt.bind(params);
+        }
+        else if (this.boundParams.length > 0) {
+            this.stmt.bind(this.boundParams);
+        }
+        const results = [];
+        while (this.stmt.step()) {
+            results.push(this.stmt.getAsObject());
+        }
+        this.stmt.free();
+        return results;
+    }
+    iterate() {
+        const self = this;
+        return {
+            next() {
+                if (self.stmt.step()) {
+                    return { value: self.stmt.getAsObject(), done: false };
+                }
+                self.stmt.free();
+                return { value: undefined, done: true };
+            },
+            [Symbol.iterator]() {
+                return this;
+            }
+        };
+    }
+}
+class SqlJsDatabase {
+    db;
+    constructor(db) {
+        this.db = db;
+    }
+    prepare(sql) {
+        return new SqlJsStatement(this.db.prepare(sql), this);
+    }
+    exec(sql) {
+        return this.db.exec(sql);
+    }
+    close() {
+        this.db.close();
+    }
+    export() {
+        return this.db.export();
+    }
+    getChanges() {
+        return 0; // sql.js doesn't reliably expose changes count
+    }
+}
+class DatabaseManager {
+    db = null;
+    config;
+    migrationsPath;
+    isInitialized = false;
+    dbFilePath;
+    constructor(config, migrationsPath) {
+        const defaultConfig = (0, utils_1.getDefaultConfig)();
+        this.config = { ...defaultConfig.database, ...config };
+        this.migrationsPath = migrationsPath || (0, path_1.join)(process.cwd(), 'migrations');
+        this.dbFilePath = this.config.filename;
+    }
+    async initialize() {
+        if (this.isInitialized && this.db) {
+            return;
+        }
+        await loadSqlJs();
+        const dbDir = (0, path_1.dirname)(this.dbFilePath);
+        if (!(0, fs_1.existsSync)(dbDir)) {
+            (0, fs_1.mkdirSync)(dbDir, { recursive: true });
+        }
+        let fileBuffer;
+        if ((0, fs_1.existsSync)(this.dbFilePath)) {
+            const fileData = (0, fs_1.readFileSync)(this.dbFilePath);
+            fileBuffer = new Uint8Array(fileData);
+        }
+        const rawDb = new SQL.Database(fileBuffer);
+        this.db = new SqlJsDatabase(rawDb);
+        this.db.exec('PRAGMA foreign_keys = ON');
+        this.db.exec('PRAGMA busy_timeout = 5000');
+        await this.runMigrations();
+        this.isInitialized = true;
+    }
+    getConnection() {
+        if (!this.db) {
+            throw new Error('Database not initialized. Call initialize() first.');
+        }
+        return this.db;
+    }
+    close() {
+        if (this.db) {
+            const data = this.db.export();
+            (0, fs_1.writeFileSync)(this.dbFilePath, Buffer.from(data));
+            this.db.close();
+            this.db = null;
+            this.isInitialized = false;
+        }
+    }
+    async runMigrations() {
+        if (!this.db)
+            return;
+        this.db.exec(`
+      CREATE TABLE IF NOT EXISTS ${this.config.migrationsTable} (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        applied_at INTEGER NOT NULL
+      )
+    `);
+        const appliedMigrations = this.db.prepare(`SELECT id FROM ${this.config.migrationsTable}`).all();
+        const appliedIds = new Set(appliedMigrations.map(m => m.id));
+        const migrationFiles = this.getMigrationFiles();
+        for (const migration of migrationFiles) {
+            if (!appliedIds.has(migration.id)) {
+                this.applyMigration(migration);
+            }
+        }
+    }
+    getMigrationFiles() {
+        if (!(0, fs_1.existsSync)(this.migrationsPath)) {
+            return [];
+        }
+        const fs = require('fs');
+        const files = fs.readdirSync(this.migrationsPath)
+            .filter((f) => f.endsWith('.sql'))
+            .sort();
+        return files.map((file) => {
+            const id = file.replace('.sql', '');
+            const sql = fs.readFileSync((0, path_1.join)(this.migrationsPath, file), 'utf-8');
+            return { id, name: file, sql };
+        });
+    }
+    applyMigration(migration) {
+        if (!this.db)
+            return;
+        try {
+            this.db.exec('BEGIN TRANSACTION');
+            // Execute the entire migration SQL at once - sql.js supports multiple statements
+            this.db.exec(migration.sql);
+            this.db.prepare(`INSERT INTO ${this.config.migrationsTable} (id, name, applied_at) VALUES (?, ?, ?)`)
+                .run(migration.id, migration.name, Date.now());
+            this.db.exec('COMMIT');
+            console.log(`[${this.config.migrationsTable}] Applied migration: ${migration.name}`);
+        }
+        catch (error) {
+            this.db.exec('ROLLBACK');
+            console.error(`[${this.config.migrationsTable}] Failed to apply migration ${migration.name}:`, error);
+            throw error;
+        }
+    }
+    transaction(fn) {
+        if (!this.db)
+            throw new Error('Database not initialized');
+        this.db.exec('BEGIN TRANSACTION');
+        try {
+            const result = fn(this.db);
+            this.db.exec('COMMIT');
+            return result;
+        }
+        catch (error) {
+            this.db.exec('ROLLBACK');
+            throw error;
+        }
+    }
+    backup(destinationPath) {
+        if (!this.db)
+            throw new Error('Database not initialized');
+        const data = this.db.export();
+        (0, fs_1.writeFileSync)(destinationPath, Buffer.from(data));
+    }
+    vacuum() {
+        if (!this.db)
+            throw new Error('Database not initialized');
+        this.db.exec('VACUUM');
+    }
+    analyze() {
+        if (!this.db)
+            throw new Error('Database not initialized');
+        this.db.exec('ANALYZE');
+    }
+    getStats() {
+        if (!this.db)
+            throw new Error('Database not initialized');
+        const pageCount = this.db.prepare('PRAGMA page_count').get();
+        const pageSize = this.db.prepare('PRAGMA page_size').get();
+        const freelistCount = this.db.prepare('PRAGMA freelist_count').get();
+        return {
+            pageCount: pageCount?.page_count || 0,
+            pageSize: pageSize?.page_size || 0,
+            freelistCount: freelistCount?.freelist_count || 0
+        };
+    }
+}
+exports.DatabaseManager = DatabaseManager;
+let instance = null;
+function getDatabaseManager(config, migrationsPath) {
+    if (!instance) {
+        instance = new DatabaseManager(config, migrationsPath);
+    }
+    return instance;
+}
+async function initializeDatabase(config, migrationsPath) {
+    const manager = getDatabaseManager(config, migrationsPath);
+    await manager.initialize();
+    return manager;
+}
+async function closeDatabase() {
+    if (instance) {
+        instance.close();
+        instance = null;
+    }
+}
+//# sourceMappingURL=index.js.map

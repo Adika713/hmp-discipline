@@ -1,0 +1,392 @@
+import { DatabaseManager, getDatabaseManager } from '../database';
+import { Character, RoleAssignment, PermissionGrant, Role, Permission, RoleInfo, PermissionInfo } from '../../shared/types';
+import { generateId, now, hashSecret, verifySecret } from '../../shared/utils';
+
+export class CharacterRepository {
+  private db: DatabaseManager;
+
+  constructor(db?: DatabaseManager) {
+    this.db = db || getDatabaseManager();
+  }
+
+  create(character: Omit<Character, 'id' | 'createdAt' | 'updatedAt'>): Character {
+    const db = this.db.getConnection();
+    const id = generateId();
+    const timestamp = now();
+
+    const stmt = db.prepare(`
+      INSERT INTO characters (id, server_id, account_id, first_name, last_name, house, year, blood_status, wand_wood, wand_core, wand_length, patronus, bio, avatar_url, is_active, created_at, updated_at, created_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    stmt.run(
+      id,
+      character.serverId,
+      character.accountId,
+      character.firstName,
+      character.lastName,
+      character.house,
+      character.year,
+      character.bloodStatus,
+      character.wandWood,
+      character.wandCore,
+      character.wandLength,
+      character.patronus,
+      character.bio,
+      character.avatarUrl,
+      character.isActive ? 1 : 0,
+      timestamp,
+      timestamp,
+      character.createdBy
+    );
+
+    return this.findById(id)!;
+  }
+
+  findById(id: string): Character | null {
+    const db = this.db.getConnection();
+    const row = db.prepare('SELECT * FROM characters WHERE id = ?').get(id) as any;
+    return row ? this.mapRow(row) : null;
+  }
+
+  findByServerId(serverId: string): Character | null {
+    const db = this.db.getConnection();
+    const row = db.prepare('SELECT * FROM characters WHERE server_id = ?').get(serverId) as any;
+    return row ? this.mapRow(row) : null;
+  }
+
+  findByAccountId(accountId: string): Character[] {
+    const db = this.db.getConnection();
+    const rows = db.prepare('SELECT * FROM characters WHERE account_id = ? ORDER BY created_at DESC').all(accountId) as any[];
+    return rows.map(row => this.mapRow(row));
+  }
+
+  findAll(activeOnly: boolean = true, limit: number = 100, offset: number = 0): Character[] {
+    const db = this.db.getConnection();
+    let query = 'SELECT * FROM characters';
+    const params: any[] = [];
+    
+    if (activeOnly) {
+      query += ' WHERE is_active = 1';
+    }
+    query += ' ORDER BY last_name, first_name LIMIT ? OFFSET ?';
+    params.push(limit, offset);
+
+    const rows = db.prepare(query).all(...params) as any[];
+    return rows.map(row => this.mapRow(row));
+  }
+
+  search(query: string, limit: number = 50): Character[] {
+    const db = this.db.getConnection();
+    const searchTerm = `%${query}%`;
+    const rows = db.prepare(`
+      SELECT * FROM characters 
+      WHERE (first_name LIKE ? OR last_name LIKE ? OR server_id LIKE ?) AND is_active = 1
+      ORDER BY last_name, first_name LIMIT ?
+    `).all(searchTerm, searchTerm, searchTerm, limit) as any[];
+    return rows.map(row => this.mapRow(row));
+  }
+
+  update(id: string, updates: Partial<Character>): Character | null {
+    const db = this.db.getConnection();
+    const existing = this.findById(id);
+    if (!existing) return null;
+
+    const allowedFields = [
+      'firstName', 'lastName', 'house', 'year', 'bloodStatus', 'wandWood',
+      'wandCore', 'wandLength', 'patronus', 'bio', 'avatarUrl', 'isActive', 'accountId'
+    ];
+
+    const setClause: string[] = [];
+    const params: any[] = [];
+
+    for (const field of allowedFields) {
+      if (field in updates && updates[field as keyof Character] !== undefined) {
+        const dbField = field.replace(/([A-Z])/g, '_$1').toLowerCase();
+        setClause.push(`${dbField} = ?`);
+        params.push(updates[field as keyof Character]);
+      }
+    }
+
+    if (setClause.length === 0) return existing;
+
+    setClause.push('updated_at = ?');
+    params.push(now());
+    params.push(id);
+
+    db.prepare(`UPDATE characters SET ${setClause.join(', ')} WHERE id = ?`).run(...params);
+    return this.findById(id);
+  }
+
+  delete(id: string): boolean {
+    const db = this.db.getConnection();
+    const result = db.prepare('DELETE FROM characters WHERE id = ?').run(id);
+    return result.changes > 0;
+  }
+
+  setActive(id: string, active: boolean): boolean {
+    const db = this.db.getConnection();
+    const result = db.prepare('UPDATE characters SET is_active = ?, updated_at = ? WHERE id = ?').run(active ? 1 : 0, now(), id);
+    return result.changes > 0;
+  }
+
+  getCount(activeOnly: boolean = true): number {
+    const db = this.db.getConnection();
+    let query = 'SELECT COUNT(*) as count FROM characters';
+    if (activeOnly) query += ' WHERE is_active = 1';
+    const row = db.prepare(query).get() as any;
+    return row?.count || 0;
+  }
+
+  private mapRow(row: any): Character {
+    return {
+      id: row.id,
+      serverId: row.server_id,
+      accountId: row.account_id,
+      firstName: row.first_name,
+      lastName: row.last_name,
+      house: row.house,
+      year: row.year,
+      bloodStatus: row.blood_status,
+      wandWood: row.wand_wood,
+      wandCore: row.wand_core,
+      wandLength: row.wand_length,
+      patronus: row.patronus,
+      bio: row.bio,
+      avatarUrl: row.avatar_url,
+      isActive: row.is_active === 1,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      createdBy: row.created_by
+    };
+  }
+}
+
+export class RoleRepository {
+  private db: DatabaseManager;
+
+  constructor(db?: DatabaseManager) {
+    this.db = db || getDatabaseManager();
+  }
+
+  findByName(name: Role): RoleInfo | null {
+    const db = this.db.getConnection();
+    const row = db.prepare('SELECT * FROM roles WHERE name = ?').get(name) as any;
+    return row ? { id: row.id, name: row.name, displayName: row.display_name, description: row.description, hierarchyLevel: row.hierarchy_level, isSystem: row.is_system === 1, createdAt: row.created_at } : null;
+  }
+
+  findById(id: string): RoleInfo | null {
+    const db = this.db.getConnection();
+    const row = db.prepare('SELECT * FROM roles WHERE id = ?').get(id) as any;
+    return row ? { id: row.id, name: row.name, displayName: row.display_name, description: row.description, hierarchyLevel: row.hierarchy_level, isSystem: row.is_system === 1, createdAt: row.created_at } : null;
+  }
+
+  findAll(): RoleInfo[] {
+    const db = this.db.getConnection();
+    const rows = db.prepare('SELECT * FROM roles ORDER BY hierarchy_level').all() as any[];
+    return rows.map(row => ({ id: row.id, name: row.name, displayName: row.display_name, description: row.description, hierarchyLevel: row.hierarchy_level, isSystem: row.is_system === 1, createdAt: row.created_at }));
+  }
+
+  getPermissions(roleId: string): PermissionInfo[] {
+    const db = this.db.getConnection();
+    const rows = db.prepare(`
+      SELECT p.* FROM permissions p
+      JOIN role_permissions rp ON p.id = rp.permission_id
+      WHERE rp.role_id = ?
+    `).all(roleId) as any[];
+    return rows.map(row => ({ id: row.id, name: row.name, displayName: row.display_name, description: row.description, category: row.category, createdAt: row.created_at }));
+  }
+}
+
+export class CharacterRoleRepository {
+  private db: DatabaseManager;
+
+  constructor(db?: DatabaseManager) {
+    this.db = db || getDatabaseManager();
+  }
+
+  assign(characterId: string, roleId: string, assignedBy: string, expiresAt?: number, reason?: string): RoleAssignment {
+    const db = this.db.getConnection();
+    const id = generateId();
+    const timestamp = now();
+
+    db.prepare(`
+      INSERT INTO character_roles (id, character_id, role_id, assigned_by, assigned_at, expires_at, reason)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(id, characterId, roleId, assignedBy, timestamp, expiresAt, reason);
+
+    return this.findById(id)!;
+  }
+
+  revoke(characterId: string, roleId: string): boolean {
+    const db = this.db.getConnection();
+    const result = db.prepare('DELETE FROM character_roles WHERE character_id = ? AND role_id = ?').run(characterId, roleId);
+    return result.changes > 0;
+  }
+
+  findById(id: string): RoleAssignment | null {
+    const db = this.db.getConnection();
+    const row = db.prepare('SELECT * FROM character_roles WHERE id = ?').get(id) as any;
+    return row ? this.mapRow(row) : null;
+  }
+
+  findByCharacter(characterId: string, activeOnly: boolean = true): RoleAssignment[] {
+    const db = this.db.getConnection();
+    let query = 'SELECT * FROM character_roles WHERE character_id = ?';
+    const params: any[] = [characterId];
+    
+    if (activeOnly) {
+      query += ' AND (expires_at IS NULL OR expires_at > ?)';
+      params.push(now());
+    }
+    query += ' ORDER BY assigned_at DESC';
+
+    const rows = db.prepare(query).all(...params) as any[];
+    return rows.map(row => this.mapRow(row));
+  }
+
+  findByRole(roleId: string, activeOnly: boolean = true): RoleAssignment[] {
+    const db = this.db.getConnection();
+    let query = 'SELECT * FROM character_roles WHERE role_id = ?';
+    const params: any[] = [roleId];
+    
+    if (activeOnly) {
+      query += ' AND (expires_at IS NULL OR expires_at > ?)';
+      params.push(now());
+    }
+    query += ' ORDER BY assigned_at DESC';
+
+    const rows = db.prepare(query).all(...params) as any[];
+    return rows.map(row => this.mapRow(row));
+  }
+
+  hasRole(characterId: string, roleId: string): boolean {
+    const db = this.db.getConnection();
+    const row = db.prepare('SELECT 1 FROM character_roles WHERE character_id = ? AND role_id = ? AND (expires_at IS NULL OR expires_at > ?)').get(characterId, roleId, now()) as any;
+    return !!row;
+  }
+
+  private mapRow(row: any): RoleAssignment {
+    return {
+      id: row.id,
+      characterId: row.character_id,
+      role: row.role_id,
+      assignedBy: row.assigned_by,
+      assignedAt: row.assigned_at,
+      expiresAt: row.expires_at,
+      reason: row.reason
+    };
+  }
+}
+
+export class CharacterPermissionRepository {
+  private db: DatabaseManager;
+
+  constructor(db?: DatabaseManager) {
+    this.db = db || getDatabaseManager();
+  }
+
+  grant(characterId: string, permissionId: string, grantedBy: string, expiresAt?: number, reason?: string): PermissionGrant {
+    const db = this.db.getConnection();
+    const id = generateId();
+    const timestamp = now();
+
+    db.prepare(`
+      INSERT INTO character_permissions (id, character_id, permission_id, granted_by, granted_at, expires_at, reason)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(id, characterId, permissionId, grantedBy, timestamp, expiresAt, reason);
+
+    return this.findById(id)!;
+  }
+
+  revoke(characterId: string, permissionId: string): boolean {
+    const db = this.db.getConnection();
+    const result = db.prepare('DELETE FROM character_permissions WHERE character_id = ? AND permission_id = ?').run(characterId, permissionId);
+    return result.changes > 0;
+  }
+
+  findById(id: string): PermissionGrant | null {
+    const db = this.db.getConnection();
+    const row = db.prepare('SELECT * FROM character_permissions WHERE id = ?').get(id) as any;
+    return row ? this.mapRow(row) : null;
+  }
+
+  findByCharacter(characterId: string, activeOnly: boolean = true): PermissionGrant[] {
+    const db = this.db.getConnection();
+    let query = 'SELECT * FROM character_permissions WHERE character_id = ?';
+    const params: any[] = [characterId];
+    
+    if (activeOnly) {
+      query += ' AND (expires_at IS NULL OR expires_at > ?)';
+      params.push(now());
+    }
+    query += ' ORDER BY granted_at DESC';
+
+    const rows = db.prepare(query).all(...params) as any[];
+    return rows.map(row => this.mapRow(row));
+  }
+
+  hasPermission(characterId: string, permissionId: string): boolean {
+    const db = this.db.getConnection();
+    const row = db.prepare('SELECT 1 FROM character_permissions WHERE character_id = ? AND permission_id = ? AND (expires_at IS NULL OR expires_at > ?)').get(characterId, permissionId, now()) as any;
+    return !!row;
+  }
+
+  private mapRow(row: any): PermissionGrant {
+    return {
+      id: row.id,
+      characterId: row.character_id,
+      permission: row.permission_id,
+      grantedBy: row.granted_by,
+      grantedAt: row.granted_at,
+      expiresAt: row.expires_at,
+      reason: row.reason
+    };
+  }
+}
+
+export class AdminProvisionRepository {
+  private db: DatabaseManager;
+
+  constructor(db?: DatabaseManager) {
+    this.db = db || getDatabaseManager();
+  }
+
+  create(secret: string, expiresAt: number): { id: string; secretHash: string } {
+    const db = this.db.getConnection();
+    const id = generateId();
+    const secretHash = hashSecret(secret);
+    const timestamp = now();
+
+    db.prepare(`
+      INSERT INTO admin_provisions (id, secret_hash, created_at, expires_at)
+      VALUES (?, ?, ?, ?)
+    `).run(id, secretHash, timestamp, expiresAt);
+
+    return { id, secretHash };
+  }
+
+  findBySecretHash(secretHash: string): { id: string; characterId: string | null; usedAt: number | null; usedBy: string | null; expiresAt: number } | null {
+    const db = this.db.getConnection();
+    const row = db.prepare('SELECT * FROM admin_provisions WHERE secret_hash = ?').get(secretHash) as any;
+    return row ? {
+      id: row.id,
+      characterId: row.character_id,
+      usedAt: row.used_at,
+      usedBy: row.used_by,
+      expiresAt: row.expires_at
+    } : null;
+  }
+
+  use(provisionId: string, characterId: string, usedBy: string): boolean {
+    const db = this.db.getConnection();
+    const result = db.prepare('UPDATE admin_provisions SET character_id = ?, used_at = ?, used_by = ? WHERE id = ? AND used_at IS NULL').run(characterId, now(), usedBy, provisionId);
+    return result.changes > 0;
+  }
+
+  cleanupExpired(): number {
+    const db = this.db.getConnection();
+    const result = db.prepare('DELETE FROM admin_provisions WHERE expires_at < ?').run(now());
+    return result.changes;
+  }
+}

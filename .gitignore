@@ -1,0 +1,42 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+out/
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Turbo / Cache
+.turbo/
+.cache/
+
+# Database files
+*.sqlite
+*.db
+*.sqlite3
+
+# Test databases
+standalone-test/*.db
+standalone-test/*.sqlite
+standalone-test/*.sqlite3
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Package lock (optional - some prefer to commit it)
+# package-lock.json

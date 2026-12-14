@@ -1,0 +1,278 @@
+import { DISCIPLINE_CONSTANTS } from './constants';
+
+export type Role = typeof DISCIPLINE_CONSTANTS.ROLES[keyof typeof DISCIPLINE_CONSTANTS.ROLES];
+export type Permission = typeof DISCIPLINE_CONSTANTS.PERMISSIONS[keyof typeof DISCIPLINE_CONSTANTS.PERMISSIONS];
+export type CaseStatus = typeof DISCIPLINE_CONSTANTS.CASE_STATUS[keyof typeof DISCIPLINE_CONSTANTS.CASE_STATUS];
+export type CasePriority = typeof DISCIPLINE_CONSTANTS.CASE_PRIORITY[keyof typeof DISCIPLINE_CONSTANTS.CASE_PRIORITY];
+export type CaseType = typeof DISCIPLINE_CONSTANTS.CASE_TYPES[keyof typeof DISCIPLINE_CONSTANTS.CASE_TYPES];
+export type WitnessStatus = typeof DISCIPLINE_CONSTANTS.WITNESS_STATUS[keyof typeof DISCIPLINE_CONSTANTS.WITNESS_STATUS];
+export type AuditAction = typeof DISCIPLINE_CONSTANTS.AUDIT_ACTIONS[keyof typeof DISCIPLINE_CONSTANTS.AUDIT_ACTIONS];
+export type UIPages = typeof DISCIPLINE_CONSTANTS.UI_PAGES[keyof typeof DISCIPLINE_CONSTANTS.UI_PAGES];
+export type NotificationType = typeof DISCIPLINE_CONSTANTS.NOTIFICATION_TYPES[keyof typeof DISCIPLINE_CONSTANTS.NOTIFICATION_TYPES];
+
+export interface RoleInfo {
+  id: string;
+  name: Role;
+  displayName: string;
+  description: string | null;
+  hierarchyLevel: number;
+  isSystem: boolean;
+  createdAt: number;
+}
+
+export interface PermissionInfo {
+  id: string;
+  name: Permission;
+  displayName: string;
+  description: string | null;
+  category: string;
+  createdAt: number;
+}
+
+export interface DatabaseConfig {
+  filename: string;
+  enableWAL: boolean;
+  busyTimeout: number;
+  migrationsTable: string;
+}
+
+export interface ServerConfig {
+  port: number;
+  host: string;
+  resourceName: string;
+}
+
+export interface UIConfig {
+  enabled: boolean;
+  defaultPage: UIPages;
+  theme: 'light' | 'dark' | 'system';
+  language: string;
+}
+
+export interface IntegrationConfig {
+  discord: {
+    enabled: boolean;
+    webhookUrl: string;
+    events: string[];
+  };
+  externalCharacter: {
+    enabled: boolean;
+    resourceName: string;
+    exportName: string;
+  };
+}
+
+export interface Config {
+  database: DatabaseConfig;
+  server: ServerConfig;
+  ui: UIConfig;
+  integrations: IntegrationConfig;
+  adminBootstrapSecret: string;
+  logLevel: 'debug' | 'info' | 'warn' | 'error';
+}
+
+export interface Character {
+  id: string;
+  serverId: string;
+  accountId: string | null;
+  firstName: string;
+  lastName: string;
+  house: string | null;
+  year: number | null;
+  bloodStatus: string | null;
+  wandWood: string | null;
+  wandCore: string | null;
+  wandLength: number | null;
+  patronus: string | null;
+  bio: string | null;
+  avatarUrl: string | null;
+  isActive: boolean;
+  createdAt: number;
+  updatedAt: number;
+  createdBy: string | null;
+}
+
+export interface CharacterProfile extends Character {
+  roles: Role[];
+  permissions: Permission[];
+  caseCount: number;
+  witnessCount: number;
+}
+
+export interface Case {
+  id: string;
+  caseNumber: string;
+  title: string;
+  description: string;
+  caseType: CaseType;
+  status: CaseStatus;
+  priority: CasePriority;
+  reportedBy: string;
+  assignedTo: string | null;
+  subjectCharacterId: string;
+  incidentDate: number;
+  incidentLocation: string | null;
+  evidence: Evidence[];
+  tags: string[];
+  isConfidential: boolean;
+  closedAt: number | null;
+  closedBy: string | null;
+  closureReason: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Evidence {
+  id: string;
+  caseId: string;
+  type: 'document' | 'image' | 'testimony' | 'physical' | 'magical' | 'other';
+  description: string;
+  fileUrl: string | null;
+  submittedBy: string;
+  submittedAt: number;
+  isVerified: boolean;
+  verifiedBy: string | null;
+  verifiedAt: number | null;
+}
+
+export interface WitnessStatement {
+  id: string;
+  caseId: string;
+  witnessCharacterId: string;
+  statement: string;
+  status: WitnessStatus;
+  submittedAt: number;
+  verifiedAt: number | null;
+  verifiedBy: string | null;
+  disputedAt: number | null;
+  disputedBy: string | null;
+  disputeReason: string | null;
+  retractedAt: number | null;
+  retractedBy: string | null;
+}
+
+export interface AuditLog {
+  id: string;
+  action: AuditAction;
+  actorId: string;
+  actorName: string;
+  targetType: 'case' | 'witness' | 'character' | 'permission' | 'role' | 'config' | 'system';
+  targetId: string | null;
+  targetName: string | null;
+  details: Record<string, unknown>;
+  ipAddress: string | null;
+  userAgent: string | null;
+  createdAt: number;
+}
+
+export interface PermissionGrant {
+  id: string;
+  characterId: string;
+  permission: Permission;
+  grantedBy: string;
+  grantedAt: number;
+  expiresAt: number | null;
+  reason: string | null;
+}
+
+export interface RoleAssignment {
+  id: string;
+  characterId: string;
+  role: Role;
+  assignedBy: string;
+  assignedAt: number;
+  expiresAt: number | null;
+  reason: string | null;
+}
+
+export interface AdminProvision {
+  id: string;
+  secretHash: string;
+  characterId: string | null;
+  usedAt: number | null;
+  usedBy: string | null;
+  createdAt: number;
+  expiresAt: number;
+}
+
+export interface PaginatedResponse<T> {
+  data: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+export interface ApiResponse<T = unknown> {
+  success: boolean;
+  data?: T;
+  error?: string;
+  message?: string;
+}
+
+export interface UIAction {
+  type: string;
+  payload: Record<string, unknown>;
+  requestId: string;
+}
+
+export interface UINotification {
+  id: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  duration?: number;
+  action?: {
+    label: string;
+    callback: string;
+  };
+}
+
+export interface PlayerSession {
+  player: unknown;
+  characterId: string | null;
+  accountId: string | null;
+  permissions: Permission[];
+  roles: Role[];
+  isAdmin: boolean;
+}
+
+export type ServerEventMap = {
+  'playerConnected': [unknown];
+  'playerDisconnected': [unknown, string];
+  'resourceStart': [string];
+  'resourceStop': [string];
+};
+
+export type ClientEventMap = {
+  'discipline:ui:open': [UIPages?, Record<string, unknown>?];
+  'discipline:ui:close': [];
+  'discipline:ui:update': [UIPages, Record<string, unknown>];
+  'discipline:notification': [UINotification];
+  'discipline:case:created': [Case];
+  'discipline:case:updated': [Case];
+  'discipline:case:assigned': [Case, string];
+  'discipline:witness:added': [WitnessStatement];
+  'discipline:permission:changed': [string, Permission[]];
+};
+
+export interface CaseFilters {
+  status?: string;
+  caseType?: string;
+  reportedBy?: string;
+  assignedTo?: string;
+  subjectCharacterId?: string;
+  priority?: number;
+  fromDate?: number;
+  toDate?: number;
+  search?: string;
+}
+
+export interface AuditFilters {
+  action?: string;
+  actorId?: string;
+  targetType?: string;
+  targetId?: string;
+  fromDate?: number;
+  toDate?: number;
+}

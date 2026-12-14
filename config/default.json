@@ -1,0 +1,38 @@
+{
+  "database": {
+    "filename": "F:/HogwartsRP/ArcaneMPServer/data/hmp-hogwarts-discipline.db",
+    "enableWAL": true,
+    "busyTimeout": 5000,
+    "migrationsTable": "schema_migrations"
+  },
+  "server": {
+    "port": 27015,
+    "host": "0.0.0.0",
+    "resourceName": "hmp-hogwarts-discipline"
+  },
+  "ui": {
+    "enabled": true,
+    "defaultPage": "dashboard",
+    "theme": "system",
+    "language": "en"
+  },
+  "integrations": {
+    "discord": {
+      "enabled": false,
+      "webhookUrl": "",
+      "events": [
+        "case_created",
+        "case_closed",
+        "witness_added",
+        "admin_provisioned"
+      ]
+    },
+    "externalCharacter": {
+      "enabled": false,
+      "resourceName": "",
+      "exportName": ""
+    }
+  },
+  "adminBootstrapSecret": "",
+  "logLevel": "info"
+}
