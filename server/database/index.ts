@@ -118,7 +118,7 @@ class SqlJsDatabase {
   }
 
   getChanges(): number {
-    return 0; // sql.js doesn't reliably expose changes count
+    return this.db.getRowsModified ? this.db.getRowsModified() : 0;
   }
 }
 

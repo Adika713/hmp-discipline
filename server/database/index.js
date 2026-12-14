@@ -110,7 +110,7 @@ class SqlJsDatabase {
         return this.db.export();
     }
     getChanges() {
-        return 0; // sql.js doesn't reliably expose changes count
+        return this.db.getRowsModified ? this.db.getRowsModified() : 0;
     }
 }
 class DatabaseManager {

@@ -451,14 +451,19 @@ Events.on('discipline:admin:provision', (player: Player, data: { secret: string 
     return;
   }
 
-  const result = adminService.provisionAdmin(data.secret, character.id);
-  if (result.success) {
-    player.disciplineRoles = [...(player.disciplineRoles || []), 'administrator'];
-    player.disciplinePermissions = permissionService.getEffectivePermissions(character.id);
-    player.disciplineIsAdmin = true;
-    emitResponse(player, 'discipline:admin:provision', createSuccessResponse({ role: 'administrator' }, 'Administrator role granted'));
-  } else {
-    emitResponse(player, 'discipline:admin:provision', createErrorResponse(result.error || 'Provisioning failed'));
+  try {
+    const result = adminService.provisionAdmin(data.secret, character.id);
+    if (result.success) {
+      player.disciplineRoles = [...(player.disciplineRoles || []), 'administrator'];
+      player.disciplinePermissions = permissionService.getEffectivePermissions(character.id);
+      player.disciplineIsAdmin = true;
+      emitResponse(player, 'discipline:admin:provision', createSuccessResponse({ role: 'administrator' }, 'Administrator role granted'));
+    } else {
+      emitResponse(player, 'discipline:admin:provision', createErrorResponse(result.error || 'Provisioning failed'));
+    }
+  } catch (error) {
+    console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] discipline:admin:provision failed:`, error);
+    emitResponse(player, 'discipline:admin:provision', createErrorResponse(error instanceof Error ? error.message : 'Provisioning failed'));
   }
 });
 
@@ -790,14 +795,34 @@ Events.on('chatCommand', (player: Player, _message: string, command: string, arg
       break;
     case 'provision':
       if (args[1] === 'create') {
-        const provision = adminService.createProvisionSecret(24);
-        player.sendChat(`Admin provisioning secret: ${provision.secret} (expires in 24h)`);
+        try {
+          const provision = adminService.createProvisionSecret(24);
+          player.sendChat(`Admin provisioning secret: ${provision.secret} (expires in 24h)`);
+        } catch (error) {
+          console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] provision create failed:`, error);
+          player.sendChat('Failed: could not create provisioning secret (see server log)');
+        }
       } else if (args[1]) {
         const character = getCharacterForPlayer(player);
-        if (character) {
-          const result = adminService.provisionAdmin(args[1], character.id);
-          player.sendChat(result.success ? 'Administrator role granted!' : `Failed: ${result.error}`);
+        if (!character) {
+          console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] provision redeem without linked character for ${player.nickname}`);
+          player.sendChat('Failed: Character not found - wait a moment after joining, then try again');
+          break;
         }
+        try {
+          const result = adminService.provisionAdmin(args[1], character.id);
+          if (result.success) {
+            player.disciplineRoles = [...(player.disciplineRoles || []), 'administrator'];
+            player.disciplinePermissions = permissionService.getEffectivePermissions(character.id);
+            player.disciplineIsAdmin = true;
+          }
+          player.sendChat(result.success ? 'Administrator role granted!' : `Failed: ${result.error}`);
+        } catch (error) {
+          console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] provision redeem failed:`, error);
+          player.sendChat(`Failed: ${error instanceof Error ? error.message : 'Provisioning failed'}`);
+        }
+      } else {
+        player.sendChat('Usage: /discipline provision <secret> (create one with /discipline provision create)');
       }
       break;
     case 'help':
