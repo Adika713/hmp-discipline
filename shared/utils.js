@@ -1,5 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.BUILT_IN_ROLE_IDS = void 0;
 exports.generateId = generateId;
 exports.generateCaseNumber = generateCaseNumber;
 exports.now = now;
@@ -26,6 +27,9 @@ exports.isServerAdminOrOwner = isServerAdminOrOwner;
 exports.hasRole = hasRole;
 exports.getRolePermissions = getRolePermissions;
 exports.combinePermissions = combinePermissions;
+exports.normalizeAdminRoleKeywords = normalizeAdminRoleKeywords;
+exports.normalizeCustomRoles = normalizeCustomRoles;
+exports.resolveExternalRoleMapping = resolveExternalRoleMapping;
 exports.validateCaseInput = validateCaseInput;
 exports.validateWitnessInput = validateWitnessInput;
 exports.collectCaseParticipants = collectCaseParticipants;
@@ -145,6 +149,10 @@ function getDefaultConfig() {
         locale: 'hu',
         serverAdmins: [],
         serverAdminGroups: [],
+        adminRoleKeywords: [...constants_1.DEFAULT_ADMIN_ROLE_KEYWORDS],
+        roleMapping: {},
+        roleMappingAutoAssign: false,
+        customRoles: [],
         characterProvider: 'auto',
         characterProviderConfig: null,
         characterProviderIdentifiers: null,
@@ -264,6 +272,123 @@ function combinePermissions(roles) {
         rolePerms.forEach(p => permissions.add(p));
     }
     return Array.from(permissions);
+}
+exports.BUILT_IN_ROLE_IDS = Object.values(constants_1.DISCIPLINE_CONSTANTS.ROLES);
+/**
+ * Normalize the `adminRoleKeywords` config value. A provided array is used
+ * as-is (trimmed/lowercased/deduped; an empty array stays empty so
+ * word-based detection is disabled while discovery remains fail-closed).
+ * Anything else falls back to the default keyword list.
+ */
+function normalizeAdminRoleKeywords(input) {
+    if (!Array.isArray(input))
+        return [...constants_1.DEFAULT_ADMIN_ROLE_KEYWORDS];
+    const out = [];
+    const seen = new Set();
+    for (const v of input) {
+        if (typeof v !== 'string')
+            continue;
+        const w = v.trim().toLowerCase();
+        if (w && !seen.has(w)) {
+            seen.add(w);
+            out.push(w);
+        }
+    }
+    return out;
+}
+/**
+ * Validate/normalize `customRoles` config entries (pure part: shape, id
+ * validity, built-in collisions, duplicates). Permission-string validation
+ * against the seeded permissions table happens at seed time in the
+ * CharacterService (unknown strings are skipped with a warning).
+ */
+function normalizeCustomRoles(input) {
+    const warnings = [];
+    const roles = [];
+    if (input === undefined || input === null)
+        return { roles, warnings };
+    if (!Array.isArray(input)) {
+        warnings.push('customRoles must be an array; ignoring config value');
+        return { roles, warnings };
+    }
+    const seen = new Set();
+    for (const entry of input) {
+        if (!entry || typeof entry !== 'object') {
+            warnings.push('customRoles entry ignored (not an object)');
+            continue;
+        }
+        const e = entry;
+        const id = typeof e.id === 'string' ? e.id.trim().toLowerCase() : '';
+        if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id)) {
+            warnings.push(`customRoles entry ignored (invalid id: ${String(e.id ?? '')})`);
+            continue;
+        }
+        if (exports.BUILT_IN_ROLE_IDS.includes(id)) {
+            warnings.push(`customRoles entry ignored (id '${id}' collides with a built-in role and cannot be redefined)`);
+            continue;
+        }
+        if (seen.has(id)) {
+            warnings.push(`customRoles entry ignored (duplicate id '${id}')`);
+            continue;
+        }
+        seen.add(id);
+        const labels = {};
+        if (e.labels && typeof e.labels === 'object') {
+            if (typeof e.labels.hu === 'string' && e.labels.hu.trim() !== '')
+                labels.hu = e.labels.hu.trim().slice(0, 100);
+            if (typeof e.labels.en === 'string' && e.labels.en.trim() !== '')
+                labels.en = e.labels.en.trim().slice(0, 100);
+        }
+        const permissions = [];
+        if (Array.isArray(e.permissions)) {
+            for (const p of e.permissions) {
+                if (typeof p === 'string' && p.trim() !== '' && !permissions.includes(p.trim()))
+                    permissions.push(p.trim());
+            }
+        }
+        roles.push({
+            id,
+            labels,
+            permissions,
+            description: typeof e.description === 'string' && e.description.trim() !== '' ? e.description.trim().slice(0, 500) : undefined,
+            hierarchyLevel: typeof e.hierarchyLevel === 'number' && Number.isFinite(e.hierarchyLevel) ? Math.trunc(e.hierarchyLevel) : undefined
+        });
+    }
+    return { roles, warnings };
+}
+/**
+ * Resolve external role/group names through `roleMapping` (pure).
+ * Keys and values are matched case-insensitively; results are deduped by
+ * internal role id. Validation that the internal id exists (built-in or
+ * custom DB role) happens in the caller.
+ */
+function resolveExternalRoleMapping(externalRoles, mapping) {
+    const out = [];
+    if (!mapping || typeof mapping !== 'object')
+        return out;
+    const normalized = new Map();
+    for (const [k, v] of Object.entries(mapping)) {
+        if (typeof v !== 'string')
+            continue;
+        const key = String(k).trim().toLowerCase();
+        const val = v.trim().toLowerCase();
+        if (key && val && !normalized.has(key))
+            normalized.set(key, val);
+    }
+    if (normalized.size === 0)
+        return out;
+    const seenInternal = new Set();
+    for (const raw of externalRoles || []) {
+        if (typeof raw !== 'string')
+            continue;
+        const external = raw.trim();
+        const internal = normalized.get(external.toLowerCase());
+        if (internal && !seenInternal.has(internal)) {
+            seenInternal.add(internal);
+            out.push({ external, internal });
+        }
+    }
+    return out;
 }
 function validateCaseInput(data) {
     const errors = [];

@@ -21,11 +21,16 @@ export interface RoleInfo {
 }
 
 export interface RoleCatalogEntry {
-  name: Role;
+  /** Built-in role id, or a config-defined custom role id. */
+  name: string;
   displayName: string;
   description: string | null;
   hierarchyLevel: number;
   permissions: Permission[];
+  /** Config labels for custom roles (hu/en); built-ins use locale dicts instead. */
+  labels?: { hu?: string; en?: string };
+  /** True for config-defined roles via `customRoles`. */
+  isCustom?: boolean;
 }
 
 export interface PermissionInfo {
@@ -71,6 +76,17 @@ export interface IntegrationConfig {
   };
 }
 
+export interface CustomRoleConfig {
+  /** Unique id; must not collide with built-in ids (student/prefect/professor/headmaster/administrator). */
+  id: string;
+  /** Localized display labels; missing locales fall back to `id`. */
+  labels?: { hu?: string; en?: string };
+  /** Seeded permission strings only (unknown strings are skipped with a startup warning). */
+  permissions: string[];
+  description?: string;
+  hierarchyLevel?: number;
+}
+
 export interface Config {
   database: DatabaseConfig;
   server: ServerConfig;
@@ -81,6 +97,25 @@ export interface Config {
   serverAdmins?: string[];
   /** Player group/role names treated as server admins/owners. */
   serverAdminGroups?: string[];
+  /**
+   * Role words treated as admin/owner during ecosystem auto-detection
+   * (academy-ui/native role files + discovered admin files), matched
+   * case-insensitively. Defaults to DEFAULT_ADMIN_ROLE_KEYWORDS (the exact
+   * previously hardcoded list). An empty array disables word-based
+   * detection (discovery stays fail-closed; explicit admin lists and
+   * config.serverAdmins still work).
+   */
+  adminRoleKeywords?: string[];
+  /**
+   * External role/group name (case-insensitive) -> discipline role id
+   * (one of the five built-ins, or a customRoles id). Only used when
+   * roleMappingAutoAssign is true. Additive only: never removes roles.
+   */
+  roleMapping?: Record<string, string>;
+  /** When true (and roleMapping non-empty), mapped external roles auto-assign on connect. Default false. */
+  roleMappingAutoAssign?: boolean;
+  /** Optional config-defined custom discipline roles (cannot redefine built-ins). Default []. */
+  customRoles?: CustomRoleConfig[];
   /**
    * External character provider: 'auto' (default; academy_characters, then
    * hmp_characters, then the generic configured provider, then standalone),

@@ -245,6 +245,33 @@ class RoleRepository {
     `).all(roleId);
         return rows.map(row => ({ id: row.id, name: row.name, displayName: row.display_name, description: row.description, category: row.category, createdAt: row.created_at }));
     }
+    /**
+     * Insert or update a config-defined custom role row (never called for
+     * built-in roles). Returns the row info.
+     */
+    upsertCustomRole(info) {
+        const db = this.db.getConnection();
+        const existing = db.prepare('SELECT id FROM roles WHERE name = ?').get(info.name);
+        if (existing) {
+            db.prepare('UPDATE roles SET display_name = ?, description = ?, hierarchy_level = ? WHERE name = ?')
+                .run(info.displayName, info.description, info.hierarchyLevel, info.name);
+        }
+        else {
+            db.prepare('INSERT INTO roles (id, name, display_name, description, hierarchy_level, is_system, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)')
+                .run(info.id, info.name, info.displayName, info.description, info.hierarchyLevel, (0, utils_1.now)());
+        }
+        return this.findByName(info.name);
+    }
+    /** Replace a role's permission links with the given permission ids. */
+    setPermissions(roleId, permissionIds) {
+        const db = this.db.getConnection();
+        db.prepare('DELETE FROM role_permissions WHERE role_id = ?').run(roleId);
+        // NOTE: sql.js statements are single-use in this layer (run() closes
+        // the statement), so prepare per insert like the rest of the codebase.
+        for (const pid of permissionIds) {
+            db.prepare('INSERT OR IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)').run(roleId, pid);
+        }
+    }
 }
 exports.RoleRepository = RoleRepository;
 class CharacterRoleRepository {

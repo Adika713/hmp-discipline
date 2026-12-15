@@ -1,6 +1,22 @@
+/**
+ * Default admin/owner role words for ecosystem auto-detection
+ * (`adminRoleKeywords` config). This is the exact union of the words that
+ * were previously hardcoded in adminDiscovery, the academy-ui ecosystem
+ * reader (server/main.ts) and the well-known player-group list
+ * (shared/utils.ts), so the default behavior is unchanged. Servers may add
+ * their own words (e.g. "auror", "miniszter", accentless variants like
+ * "igazgato"/"direktor"/"fonok") via config; matching is case-insensitive.
+ */
+export const DEFAULT_ADMIN_ROLE_KEYWORDS: string[] = [
+  'admin', 'administrator', 'administrators', 'owner', 'owners', 'root',
+  'superadmin', 'headadmin', 'server-admin', 'serveradmin',
+  'founder', 'founders', 'head', 'staff',
+  'igazgató', 'tulajdonos', 'tulaj'
+];
+
 export const DISCIPLINE_CONSTANTS = {
   RESOURCE_NAME: 'hmp-hogwarts-discipline',
-  VERSION: '1.2.0',
+  VERSION: '1.3.0',
 
   // Repeat-offender dossier thresholds (derived from case data, no storage):
   // flagged when casesLast30Days >= REPEAT_OFFENDER_MIN_30D OR totalCases >= REPEAT_OFFENDER_MIN_TOTAL.

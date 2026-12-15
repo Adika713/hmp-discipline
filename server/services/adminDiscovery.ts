@@ -14,13 +14,26 @@
 
 import { existsSync, readFileSync, readdirSync, statSync } from 'fs';
 import { join } from 'path';
+import { DEFAULT_ADMIN_ROLE_KEYWORDS } from '../../shared/constants';
 
-const ADMIN_WORDS = new Set([
-  'admin', 'administrator', 'administrators', 'owner', 'owners', 'root',
-  'superadmin', 'headadmin', 'server-admin', 'serveradmin',
-  'founder', 'founders', 'head', 'staff',
-  'igazgató', 'tulajdonos', 'tulaj'
-]);
+const ADMIN_WORDS = new Set(DEFAULT_ADMIN_ROLE_KEYWORDS.map(w => w.toLowerCase()));
+
+/**
+ * Build the admin-word set from a config value (`adminRoleKeywords`).
+ * A provided array is used as-is (so an explicit empty array disables
+ * word-based detection); anything else falls back to the default list,
+ * which is the exact union of the previously hardcoded words.
+ */
+export function adminWordSetFromConfig(input: unknown): Set<string> {
+  if (!Array.isArray(input)) return new Set(ADMIN_WORDS);
+  const out = new Set<string>();
+  for (const v of input) {
+    if (typeof v !== 'string') continue;
+    const w = v.trim().toLowerCase();
+    if (w) out.add(w);
+  }
+  return out;
+}
 
 const LIST_KEYS = [
   'admins', 'administrators', 'owners', 'admin', 'owner', 'staff',
@@ -82,18 +95,18 @@ export function isIdentifierLike(value: unknown): boolean {
   return true;
 }
 
-function isAdminishString(value: unknown): boolean {
-  return typeof value === 'string' && ADMIN_WORDS.has(value.trim().toLowerCase());
+function isAdminishString(value: unknown, words: Set<string> = ADMIN_WORDS): boolean {
+  return typeof value === 'string' && words.has(value.trim().toLowerCase());
 }
 
-function isAdminishValue(value: any, depth: number): boolean {
+function isAdminishValue(value: any, depth: number, words: Set<string> = ADMIN_WORDS): boolean {
   try {
-    if (typeof value === 'string') return isAdminishString(value);
-    if (Array.isArray(value)) return value.some(v => isAdminishString(v));
+    if (typeof value === 'string') return isAdminishString(value, words);
+    if (Array.isArray(value)) return value.some(v => isAdminishString(v, words));
     if (value && typeof value === 'object' && depth < MAX_DEPTH) {
       if (value.admin === true || value.owner === true || value.isAdmin === true || value.isOwner === true) return true;
       for (const key of ['role', 'roles', 'group', 'groups', 'legacy', 'type', 'level']) {
-        if (isAdminishValue(value[key], depth + 1)) return true;
+        if (isAdminishValue(value[key], depth + 1, words)) return true;
       }
     }
   } catch (_) {}
@@ -137,7 +150,7 @@ function collectFromList(list: any[], out: Set<string>): number {
  * `explicitKeysOnly` (server-root files) only honors admins/owners-style
  * top-level keys; resource files may also use the nickname->role map form.
  */
-export function extractAdminIdentifiers(parsed: any, explicitKeysOnly: boolean = false, out: Set<string> = new Set()): number {
+export function extractAdminIdentifiers(parsed: any, explicitKeysOnly: boolean = false, out: Set<string> = new Set(), words: Set<string> = ADMIN_WORDS): number {
   let added = 0;
   const walk = (value: any, depth: number): void => {
     if (added >= MAX_IDENTIFIERS || depth > MAX_DEPTH) return;
@@ -159,7 +172,7 @@ export function extractAdminIdentifiers(parsed: any, explicitKeysOnly: boolean =
         // Map form: identifier -> role/group (academy-ui permissions/roles style).
         for (const [key, entry] of Object.entries(value)) {
           if (LIST_KEYS.includes(key)) continue;
-          if (isAdminishValue(entry, 0)) added += accept(out, key);
+          if (isAdminishValue(entry, 0, words)) added += accept(out, key);
         }
         // Nested containers (e.g. { data: { ... } }) — recurse one level at a time.
         for (const [key, entry] of Object.entries(value)) {
@@ -184,12 +197,12 @@ function readJsonCapped(file: string): any | null {
   }
 }
 
-function probeFile(file: string, label: string, explicitKeysOnly: boolean, out: Set<string>, sources: AdminSourceHit[]): void {
+function probeFile(file: string, label: string, explicitKeysOnly: boolean, out: Set<string>, sources: AdminSourceHit[], words: Set<string> = ADMIN_WORDS): void {
   try {
     const parsed = readJsonCapped(file);
     if (parsed === null) return;
     const before = out.size;
-    extractAdminIdentifiers(parsed, explicitKeysOnly, out);
+    extractAdminIdentifiers(parsed, explicitKeysOnly, out, words);
     const entries = out.size - before;
     if (entries > 0) sources.push({ source: label, entries });
   } catch (_) {}
@@ -211,14 +224,14 @@ function readTextCapped(file: string): string | null {
  * "serial.XXXX", "ip.…") of admin-equivalent <group name="…"> blocks.
  * Dormant unless such a file actually exists on the server.
  */
-export function extractAclAdminIdentifiers(xml: string, out: Set<string> = new Set()): number {
+export function extractAclAdminIdentifiers(xml: string, out: Set<string> = new Set(), words: Set<string> = ADMIN_WORDS): number {
   let added = 0;
   try {
     const groupRe = /<group\b[^>]*\bname\s*=\s*"([^"]*)"[^>]*>([\s\S]*?)<\/group>/gi;
     let m: RegExpExecArray | null;
     while ((m = groupRe.exec(xml)) !== null) {
       const groupName = String(m[1] || '').trim();
-      const isAdminGroup = isAdminishString(groupName) || /admin|owner|root|founder/i.test(groupName);
+      const isAdminGroup = isAdminishString(groupName, words) || /admin|owner|root|founder/i.test(groupName);
       if (!isAdminGroup) continue;
       const objectRe = /<object\b[^>]*\bname\s*=\s*"([^"]*)"/gi;
       let om: RegExpExecArray | null;
@@ -252,12 +265,12 @@ export function extractMtaConfAdminIdentifiers(text: string, out: Set<string> = 
   return added;
 }
 
-function probeTextFile(file: string, label: string, extract: (text: string, out: Set<string>) => number, out: Set<string>, sources: AdminSourceHit[]): void {
+function probeTextFile(file: string, label: string, extract: (text: string, out: Set<string>, words: Set<string>) => number, out: Set<string>, sources: AdminSourceHit[], words: Set<string> = ADMIN_WORDS): void {
   try {
     const text = readTextCapped(file);
     if (text === null) return;
     const before = out.size;
-    extract(text, out);
+    extract(text, out, words);
     const entries = out.size - before;
     if (entries > 0) sources.push({ source: label, entries });
   } catch (_) {}
@@ -268,9 +281,10 @@ function probeTextFile(file: string, label: string, extract: (text: string, out:
  * admin/owner identifiers. Read-only; returns an empty set when nothing
  * usable is found (fail closed).
  */
-export function discoverAdminIdentifiers(resourcesDir: string): DiscoveredAdmins {
+export function discoverAdminIdentifiers(resourcesDir: string, keywords?: unknown): DiscoveredAdmins {
   const identifiers = new Set<string>();
   const sources: AdminSourceHit[] = [];
+  const words = adminWordSetFromConfig(keywords);
   try {
     if (!resourcesDir || !existsSync(resourcesDir)) return { identifiers, sources };
 
@@ -287,13 +301,13 @@ export function discoverAdminIdentifiers(resourcesDir: string): DiscoveredAdmins
       const looksAdminish = /admin|perm|role|owner|staff/i.test(name) || name === 'academy-ui';
       if (!looksAdminish) continue;
       for (const rel of RESOURCE_FILE_CANDIDATES) {
-        probeFile(join(resourcesDir, name, rel), `${name}/${rel}`, false, identifiers, sources);
+        probeFile(join(resourcesDir, name, rel), `${name}/${rel}`, false, identifiers, sources, words);
       }
     }
 
     const serverRoot = join(resourcesDir, '..');
     for (const rel of SERVER_ROOT_CANDIDATES) {
-      probeFile(join(serverRoot, rel), `server-root/${rel}`, true, identifiers, sources);
+      probeFile(join(serverRoot, rel), `server-root/${rel}`, true, identifiers, sources, words);
     }
 
     // Server-root data/ state files used by admin resources on this
@@ -307,15 +321,15 @@ export function discoverAdminIdentifiers(resourcesDir: string): DiscoveredAdmins
           if (!entry.isFile()) continue;
           if (!/\.json$/i.test(entry.name)) continue;
           if (!/admin|owner|staff/i.test(entry.name)) continue;
-          probeFile(join(dataDir, entry.name), `server-root/data/${entry.name}`, true, identifiers, sources);
+          probeFile(join(dataDir, entry.name), `server-root/data/${entry.name}`, true, identifiers, sources, words);
         }
       }
     } catch (_) {}
 
     // MTA-style files, probed only when present (absent on ArcaneMP servers).
-    probeTextFile(join(serverRoot, 'acl.xml'), 'server-root/acl.xml', extractAclAdminIdentifiers, identifiers, sources);
-    probeTextFile(join(serverRoot, 'mtaserver.conf'), 'server-root/mtaserver.conf', extractMtaConfAdminIdentifiers, identifiers, sources);
-    probeTextFile(join(resourcesDir, 'acl.xml'), 'resources/acl.xml', extractAclAdminIdentifiers, identifiers, sources);
+    probeTextFile(join(serverRoot, 'acl.xml'), 'server-root/acl.xml', extractAclAdminIdentifiers, identifiers, sources, words);
+    probeTextFile(join(serverRoot, 'mtaserver.conf'), 'server-root/mtaserver.conf', extractMtaConfAdminIdentifiers, identifiers, sources, words);
+    probeTextFile(join(resourcesDir, 'acl.xml'), 'resources/acl.xml', extractAclAdminIdentifiers, identifiers, sources, words);
   } catch (_) {}
   return { identifiers, sources };
 }

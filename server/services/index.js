@@ -424,7 +424,18 @@ class CharacterService {
     getEffectivePermissions(characterId) {
         const roleAssignments = this.characterRoles.findByCharacter(characterId);
         const roles = roleAssignments.map(r => r.role);
-        const rolePermissions = (0, utils_1.combinePermissions)(roles);
+        // Built-in role permissions come from ROLE_PERMISSIONS constants;
+        // config-defined custom roles only exist as DB rows, so union in the
+        // DB role_permissions for every assigned role as well.
+        const effective = new Set((0, utils_1.combinePermissions)(roles));
+        for (const roleName of roles) {
+            const row = this.roles.findByName(roleName);
+            if (row) {
+                for (const p of this.roles.getPermissions(row.id))
+                    effective.add(p.name);
+            }
+        }
+        const rolePermissions = Array.from(effective);
         const directPermissions = this.characterPermissions.findByCharacter(characterId).map(p => p.permission);
         const allPermissions = new Set([...rolePermissions, ...directPermissions]);
         return Array.from(allPermissions);
@@ -446,19 +457,108 @@ class CharacterService {
         return this.roles.findAll();
     }
     getRoleCatalog() {
+        const customLabels = new Map();
+        try {
+            const cfg = (0, config_1.getConfigManager)(this.db).getAll();
+            for (const r of (0, utils_1.normalizeCustomRoles)(cfg?.customRoles).roles) {
+                customLabels.set(r.id, r.labels || {});
+            }
+        }
+        catch (_) { }
+        const builtins = new Set(utils_1.BUILT_IN_ROLE_IDS);
         return this.roles.findAll().map(r => ({
             name: r.name,
             displayName: r.displayName,
             description: r.description,
             hierarchyLevel: r.hierarchyLevel,
-            permissions: this.roles.getPermissions(r.id).map(p => p.name)
+            permissions: this.roles.getPermissions(r.id).map(p => p.name),
+            labels: customLabels.get(r.name),
+            isCustom: !builtins.has(r.name)
         }));
+    }
+    /**
+     * Seed config-defined custom roles (`customRoles`) into the roles table:
+     * built-ins cannot be redefined (rejected with a warning), permission
+     * strings must exist in the seeded permissions table (unknown strings
+     * are skipped with a warning), and each role's permission links are
+     * replaced from config on every startup so config stays authoritative.
+     * Rows for roles later removed from config are left in place (existing
+     * assignments keep working); see knownRoleNames() in main.ts.
+     */
+    seedCustomRoles(rawCustomRoles) {
+        const seeded = [];
+        const { roles, warnings } = (0, utils_1.normalizeCustomRoles)(rawCustomRoles);
+        if (roles.length === 0)
+            return { seeded, warnings };
+        let permIdByName = new Map();
+        try {
+            const rows = this.db.getConnection().prepare('SELECT id, name FROM permissions').all();
+            permIdByName = new Map(rows.map(r => [String(r.name), String(r.id)]));
+        }
+        catch (_) { }
+        roles.forEach((entry, index) => {
+            const validPermIds = [];
+            for (const perm of entry.permissions) {
+                const pid = permIdByName.get(perm);
+                if (pid)
+                    validPermIds.push(pid);
+                else
+                    warnings.push(`customRoles '${entry.id}': unknown permission '${perm}' skipped (not a seeded permission)`);
+            }
+            try {
+                const row = this.roles.upsertCustomRole({
+                    id: `role_${entry.id}`,
+                    name: entry.id,
+                    displayName: (entry.labels && (entry.labels.en || entry.labels.hu)) || entry.id,
+                    description: entry.description ?? null,
+                    hierarchyLevel: typeof entry.hierarchyLevel === 'number' ? entry.hierarchyLevel : 6 + index
+                });
+                if (!row) {
+                    warnings.push(`customRoles '${entry.id}': could not create role row`);
+                    return;
+                }
+                this.roles.setPermissions(row.id, validPermIds);
+                seeded.push(entry.id);
+            }
+            catch (error) {
+                warnings.push(`customRoles '${entry.id}': seeding failed (${error instanceof Error ? error.message : 'unknown error'})`);
+            }
+        });
+        return { seeded, warnings };
     }
     countRoleHolders(roleName) {
         const role = this.roles.findByName(roleName);
         if (!role)
             return 0;
         return this.characterRoles.findByRole(role.id).length;
+    }
+    /**
+     * Additive-only auto-assignment from external roles via `roleMapping`:
+     * for each external role that maps to an existing discipline role
+     * (built-in or custom DB role) the character does not hold yet, assign
+     * it. Never removes or downgrades roles; manual grants are untouched.
+     * Returns one entry per resolved mapping (`assigned` = newly granted).
+     */
+    applyExternalRoleMapping(characterId, externalRoles, mapping, makeReason) {
+        const results = [];
+        const character = this.characters.findById(characterId);
+        if (!character)
+            return results;
+        for (const { external, internal } of (0, utils_1.resolveExternalRoleMapping)(externalRoles, mapping)) {
+            const roleRow = this.roles.findByName(internal);
+            if (!roleRow) {
+                results.push({ external, internal, assigned: false });
+                continue;
+            }
+            if (this.hasRole(characterId, internal)) {
+                results.push({ external, internal, assigned: false });
+                continue;
+            }
+            const reason = makeReason ? makeReason(external) : `Auto-assigned from external role mapping: ${external}`;
+            this.assignRole(characterId, internal, characterId, undefined, reason);
+            results.push({ external, internal, assigned: true });
+        }
+        return results;
     }
 }
 exports.CharacterService = CharacterService;
@@ -1078,6 +1178,9 @@ class PermissionService {
     }
     countRoleHolders(role) {
         return this.characterService.countRoleHolders(role);
+    }
+    seedCustomRoles(rawCustomRoles) {
+        return this.characterService.seedCustomRoles(rawCustomRoles);
     }
 }
 exports.PermissionService = PermissionService;

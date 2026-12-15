@@ -32,6 +32,10 @@ Precedence: defaults < `config/default.json` < database rows.
   "locale": "hu",
   "serverAdmins": [],
   "serverAdminGroups": [],
+  "adminRoleKeywords": ["admin", "administrator", "administrators", "owner", "owners", "root", "superadmin", "headadmin", "server-admin", "serveradmin", "founder", "founders", "head", "staff", "igazgató", "tulajdonos", "tulaj"],
+  "roleMapping": {},
+  "roleMappingAutoAssign": false,
+  "customRoles": [],
   "ui": {
     "enabled": true,
     "defaultPage": "dashboard",
@@ -72,6 +76,10 @@ There is no second config file: edit config/default.json directly and restart th
 | `locale` | string | `hu` | UI and server message language: `hu` (Hungarian, default) or `en` (English). Invalid values fall back to `hu`. Top-level `locale` wins over `ui.language`. The server sends the active dictionary to the CEF UI via `characters:me`; the page also embeds the Hungarian dictionary as its built-in default. |
 | `serverAdmins` | string[] | `[]` | Identifiers whose holder gets full access automatically (bypasses every internal permission check; no discipline role needed). Accepted forms, matched case-insensitively: player `serverId`, `accountId`, nickname, or name. |
 | `serverAdminGroups` | string[] | `[]` | Player group/role names that count as server admins/owners (matched case-insensitively against any group-shaped player fields). |
+| `adminRoleKeywords` | string[] | default list below | Role words treated as admin/owner during ecosystem auto-detection (nickname→role files such as academy-ui `permissions.json`/`roles.json` and discovered admin/role resource files), matched case-insensitively. The default is the exact previously hardcoded list: `admin`, `administrator`, `administrators`, `owner`, `owners`, `root`, `superadmin`, `headadmin`, `server-admin`, `serveradmin`, `founder`, `founders`, `head`, `staff`, `igazgató`, `tulajdonos`, `tulaj`. Add your own words (e.g. `auror`, `miniszter`, `igazgato`, `direktor`, `fonok`) and anyone recorded with that external role is detected as admin/owner. The list replaces the defaults when set; an explicit empty list disables word-based detection (discovery stays fail-closed; explicit admin-list files and `serverAdmins` still work). |
+| `roleMapping` | object | `{}` | External role/group name (case-insensitive key) → discipline role id (built-in or custom). Only applied when `roleMappingAutoAssign` is `true`. See *Role Management* below. |
+| `roleMappingAutoAssign` | boolean | `false` | When `true` and `roleMapping` is non-empty, mapped external roles are assigned additively on connect (never removes/downgrades; manual grants untouched). |
+| `customRoles` | array | `[]` | Optional config-defined discipline roles. See *Role Management* below. Built-in ids cannot be redefined. |
 
 Native runtime admin signals (e.g. `isAdmin`/`isOwner` fields or `admin`
 groups) are honored defensively if the server build exposes them. This build's
@@ -206,8 +214,8 @@ These are primarily for reference; actual server binding is controlled by Arcane
 
 Internal discipline roles (`student`, `prefect`, `professor`, `headmaster`,
 `administrator`) are managed from the **Permissions** page (F7, Adminisztráció
-group) or from chat (`/discipline role ...`). No config keys are involved;
-the checks are server-side permission gates (server admins/owners detected
+group) or from chat (`/discipline role ...`). The checks are server-side
+permission gates (server admins/owners detected
 via `serverAdmins`/`serverAdminGroups`/auto-detection always bypass them):
 
 | Action | Permission | Default holders |
@@ -217,13 +225,71 @@ via `serverAdmins`/`serverAdminGroups`/auto-detection always bypass them):
 | Revoke a role (`characters:roles:revoke`, `/discipline role remove`) | `discipline.permission.revoke` | headmaster, administrator |
 
 Rules: characters are resolved by ID or (full) name with the usual
-ambiguity handling; roles must be one of the five seeded names; granting an
+ambiguity handling; roles must be one of the five seeded names (or a
+configured custom role, below); granting an
 already-held role is an idempotent no-op; revoking `administrator` from the
 last remaining administrator is refused ("Cannot remove the last
 administrator"); every successful change is audited as `role_assigned` /
 `role_revoked` with actor, target character, role, and optional reason.
 Granting a non-administrator role (e.g. `professor`) never makes the target a
 server admin.
+
+#### External rank mapping (`roleMapping` + `roleMappingAutoAssign`)
+
+With `"roleMappingAutoAssign": true`, on player connect (and when an external
+character-provider event fires) the server reads the player's external
+roles/groups from the same read-only discovery sources used for admin
+detection (academy-ui `data/permissions.json`/`data/roles.json`, sibling
+admin/role resource files, server-root admin-data files such as
+`hu-admin-owners`, and group-shaped runtime player fields) and assigns each
+mapped discipline role. Example:
+
+```json
+"roleMapping": {
+  "teacher": "professor", "instructor": "professor", "oktato": "professor",
+  "tanar": "professor", "director": "headmaster", "igazgato": "headmaster",
+  "moderator": "prefect", "prefektus": "prefect",
+  "admin": "administrator", "owner": "administrator"
+}
+```
+
+Keys are matched case-insensitively; values must be built-in role ids (or
+configured `customRoles` ids) — unknown targets are skipped. Mapping is
+**additive only**: it never removes roles, never downgrades a higher role,
+never revokes a manual grant, and never consults `config.serverAdmins` (that
+is the admin bypass, not a role grant). New assignments are logged once per
+player at connect (`Role mapping applied for ...`). With
+`roleMappingAutoAssign: false` (default) or an empty `roleMapping`, nothing
+changes.
+
+#### Custom roles (`customRoles`)
+
+Servers with their own ranks can define extra discipline roles in config:
+
+```json
+"customRoles": [
+  { "id": "auror", "labels": { "hu": "Auror", "en": "Auror" },
+    "permissions": ["discipline.case.read_all", "discipline.witness.read_all"] }
+]
+```
+
+- `id` must be unique and must not collide with the five built-in ids —
+  built-in roles cannot be redefined and their permissions cannot be changed
+  via config (collision entries are rejected with a startup warning).
+- `permissions` must only contain existing seeded permission strings;
+  unknown strings are rejected with a startup warning and skipped, never
+  inserted.
+- Custom roles are seeded into the roles table at startup, appear in
+  `roles:list` and the Permissions page (alongside built-ins, badged
+  "Custom role"), are grantable/revocable via UI and
+  `/discipline role add|remove`, can be targets of `roleMapping`, and their
+  permissions count toward effective permissions. Removing an entry from
+  config stops new grants of it (the row remains for existing holders).
+- Display labels come from the role's own `labels` (hu/en) with fallback to
+  `id` — no locale-file edits needed. Built-in display labels remain the
+  localized `role_*` dictionary entries.
+- Last-administrator protection is unchanged: only the `administrator` role
+  counts; custom roles never count as administrator.
 
 ### Client-Side Preferences (Settings Page)
 

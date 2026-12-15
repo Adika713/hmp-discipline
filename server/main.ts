@@ -6,10 +6,11 @@ import { initializeDatabase, closeDatabase } from './database';
 import { initializeConfigManager, getConfigManager } from './config';
 import { CharacterService, CaseService, WitnessService, AuditService, PermissionService, AdminService } from './services';
 import { resolveCharacterProvider, collectPlayerIdentities, sanitizeExternalId, ResolvedCharacterProvider } from './services/characterProvider';
-import { discoverAdminIdentifiers, playerIdentifiers } from './services/adminDiscovery';
+import { discoverAdminIdentifiers, playerIdentifiers, adminWordSetFromConfig } from './services/adminDiscovery';
+import { externalRolesForPlayer, externalRolesForIdentifiers } from './services/externalRoles';
 import { DISCIPLINE_CONSTANTS } from '../shared/constants';
 import { Character, Case, WitnessStatement, ApiResponse, AuditLog } from '../shared/types';
-import { generateId, now, createSuccessResponse, createErrorResponse, hasPermission as hasPerm, collectCaseParticipants, selectBroadcastRecipients, isServerAdminOrOwner as isServerAdminOrOwnerFromConfig } from '../shared/utils';
+import { generateId, now, createSuccessResponse, createErrorResponse, hasPermission as hasPerm, collectCaseParticipants, selectBroadcastRecipients, isServerAdminOrOwner as isServerAdminOrOwnerFromConfig, normalizeCustomRoles, resolveExternalRoleMapping } from '../shared/utils';
 import { t, localizeMessage, getLocaleFromConfig, normalizeLocale, LOCALES, Locale } from '../shared/locales';
 
 console.log(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Server script loading...`);
@@ -79,6 +80,21 @@ async function initialize(): Promise<void> {
     permissionService = new PermissionService(dbManager);
     adminService = new AdminService(dbManager);
 
+    // Config-defined custom roles: seed/refresh their DB rows + permission
+    // links (built-ins cannot be redefined; unknown permission strings are
+    // skipped with a warning). No-op when customRoles is empty (default).
+    try {
+      const seededCustom = permissionService.seedCustomRoles((config as any).customRoles);
+      for (const warning of seededCustom.warnings) {
+        console.warn(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] customRoles: ${warning}`);
+      }
+      if (seededCustom.seeded.length) {
+        console.log(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Custom roles seeded from config: ${seededCustom.seeded.join(', ')}`);
+      }
+    } catch (customRoleError) {
+      console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Custom role seeding failed:`, customRoleError);
+    }
+
     // External character provider (auto-detected per characterProvider
     // config). Mirroring is repeatable and load-order independent: events
     // and lazy linking keep rows fresh even if the provider starts later.
@@ -101,7 +117,7 @@ async function initialize(): Promise<void> {
     // names and entry counts only — never player identifiers.
     try {
       const resourcesDir = join(__dirname, '..', '..');
-      const discovered = discoverAdminIdentifiers(resourcesDir);
+      const discovered = discoverAdminIdentifiers(resourcesDir, (config as any).adminRoleKeywords);
       const configAdminCount = Array.isArray((config as any).serverAdmins) ? (config as any).serverAdmins.length : 0;
       if (discovered.sources.length) {
         const detail = discovered.sources.map(s => `${s.source} (${s.entries})`).join(', ');
@@ -150,15 +166,28 @@ function permDenied(): ApiResponse<never> {
 // Server-authoritative: every entry point re-checks permissions here
 // (checkPermission already includes the server-admin/owner bypass), resolves
 // the target character by ID or name, validates the role against the five
-// seeded roles, and audits successful changes.
+// built-in roles plus any config-defined custom roles, and audits changes.
 const KNOWN_ROLE_NAMES = ['student', 'prefect', 'professor', 'headmaster', 'administrator'];
 
 function normalizeRoleName(value: unknown): string {
   return String(value ?? '').trim().toLowerCase();
 }
 
+/** Built-ins + configured custom roles + any role row present in the DB catalog. */
+function knownRoleNames(): string[] {
+  const names = new Set<string>(KNOWN_ROLE_NAMES);
+  try {
+    const config: any = safeConfig();
+    for (const r of normalizeCustomRoles(config?.customRoles).roles) names.add(r.id);
+  } catch (_) {}
+  try {
+    for (const r of permissionService.listRoles()) names.add(String(r.name).toLowerCase());
+  } catch (_) {}
+  return [...names];
+}
+
 function isKnownRoleName(value: string): boolean {
-  return KNOWN_ROLE_NAMES.includes(value);
+  return knownRoleNames().includes(value);
 }
 
 function resolveRoleTarget(input: unknown): Character {
@@ -227,8 +256,9 @@ function auditRoleChange(action: 'role_assigned' | 'role_revoked', actor: Charac
 
 function grantRoleToTarget(player: Player, actor: Character, targetInput: unknown, roleRaw: unknown, reasonRaw?: unknown): { ok: true; alreadyAssigned: boolean; overview: any } | { ok: false; response: ApiResponse<never> } {
   const role = normalizeRoleName(roleRaw);
-  if (!isKnownRoleName(role)) {
-    return { ok: false, response: createErrorResponse(t('role_invalid', getLocale(), { roles: KNOWN_ROLE_NAMES.join(', ') }), 'invalid_role') };
+  const known = knownRoleNames();
+  if (!known.includes(role)) {
+    return { ok: false, response: createErrorResponse(t('role_invalid', getLocale(), { roles: known.join(', ') }), 'invalid_role') };
   }
   let target: Character;
   try {
@@ -251,8 +281,9 @@ function grantRoleToTarget(player: Player, actor: Character, targetInput: unknow
 
 function revokeRoleFromTarget(player: Player, actor: Character, targetInput: unknown, roleRaw: unknown, reasonRaw?: unknown): { ok: true; wasAssigned: boolean; overview: any } | { ok: false; response: ApiResponse<never> } {
   const role = normalizeRoleName(roleRaw);
-  if (!isKnownRoleName(role)) {
-    return { ok: false, response: createErrorResponse(t('role_invalid', getLocale(), { roles: KNOWN_ROLE_NAMES.join(', ') }), 'invalid_role') };
+  const known = knownRoleNames();
+  if (!known.includes(role)) {
+    return { ok: false, response: createErrorResponse(t('role_invalid', getLocale(), { roles: known.join(', ') }), 'invalid_role') };
   }
   let target: Character;
   try {
@@ -281,6 +312,16 @@ function revokeRoleFromTarget(player: Player, actor: Character, targetInput: unk
 // the files is fine; config serverAdmins/serverAdminGroups always work.
 let ecosystemAdminCache: { at: number; nicknames: Set<string> } | null = null;
 
+/** Configured admin role words (`adminRoleKeywords`); defaults to the exact previously hardcoded list when unset. */
+function configuredAdminWords(): Set<string> {
+  try {
+    const config: any = safeConfig();
+    return adminWordSetFromConfig(config?.adminRoleKeywords);
+  } catch (_) {
+    return adminWordSetFromConfig(undefined);
+  }
+}
+
 function ecosystemAdminNicknames(): Set<string> {
   try {
     const nowMs = Date.now();
@@ -294,8 +335,9 @@ function ecosystemAdminNicknames(): Set<string> {
       const permsPath = join(base, 'permissions.json');
       if (existsSync(permsPath)) {
         const perms = JSON.parse(readFileSync(permsPath, 'utf8'));
+        const words = configuredAdminWords();
         for (const [nick, role] of Object.entries(perms || {})) {
-          if (String(role).toLowerCase() === 'admin') mark(nick);
+          if (words.has(String(role).trim().toLowerCase())) mark(nick);
         }
       }
     } catch (_) {}
@@ -303,7 +345,7 @@ function ecosystemAdminNicknames(): Set<string> {
       const rolesPath = join(base, 'roles.json');
       if (existsSync(rolesPath)) {
         const roles = JSON.parse(readFileSync(rolesPath, 'utf8'));
-        const adminWords = ['admin', 'administrator', 'owner', 'root', 'founder', 'superadmin', 'headadmin', 'head', 'staff', 'igazgató', 'tulajdonos', 'tulaj'];
+        const adminWords = configuredAdminWords();
         for (const [nick, entry] of Object.entries(roles || {})) {
           const e: any = entry as any;
           const candidates: string[] = [];
@@ -313,7 +355,7 @@ function ecosystemAdminNicknames(): Set<string> {
             if (Array.isArray(e.roles)) candidates.push(...e.roles.map((r: any) => String(r)));
             if (typeof e.role === 'string') candidates.push(e.role);
           }
-          if (candidates.some(c => adminWords.includes(c.trim().toLowerCase()))) mark(nick);
+          if (candidates.some(c => adminWords.has(c.trim().toLowerCase()))) mark(nick);
         }
       }
     } catch (_) {}
@@ -354,7 +396,7 @@ function discoveredAdminIdentifiers(): Set<string> {
       return discoveredAdminCache.identifiers;
     }
     const resourcesDir = join(__dirname, '..', '..');
-    const { identifiers } = discoverAdminIdentifiers(resourcesDir);
+    const { identifiers } = discoverAdminIdentifiers(resourcesDir, [...configuredAdminWords()]);
     discoveredAdminCache = { at: nowMs, identifiers };
     return identifiers;
   } catch (_) {
@@ -401,6 +443,44 @@ function setPlayerExpandos(player: Player, character: Character): void {
   player.disciplinePermissions = permissionService.getEffectivePermissions(character.id);
   player.disciplineRoles = characterService.getRoles(character.id).map(r => r.role);
   player.disciplineIsAdmin = (player.disciplineRoles || []).includes('administrator') || isServerAdminOrOwner(player);
+}
+
+/**
+ * Additive-only external -> discipline role mapping (`roleMapping` +
+ * `roleMappingAutoAssign`, default off). Runs on connect and external
+ * provider changes; never removes roles and never consults
+ * config.serverAdmins (the admin bypass, not a role grant).
+ */
+function applyRoleMapping(character: Character, externalRoles: string[], label: string, player?: Player): void {
+  try {
+    const config: any = safeConfig();
+    if (!config || config.roleMappingAutoAssign !== true) return;
+    const mapping = config.roleMapping;
+    if (!mapping || typeof mapping !== 'object' || Object.keys(mapping).length === 0) return;
+    const results = characterService.applyExternalRoleMapping(
+      character.id, externalRoles, mapping,
+      (ext) => t('role_auto_assign_reason', getLocale(), { external: ext })
+    );
+    const newly = results.filter(r => r.assigned);
+    if (newly.length) {
+      console.log(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Role mapping applied for ${label}: ${newly.map(r => `${r.external} -> ${r.internal}`).join(', ')}`);
+      if (player) {
+        const fresh = characterService.findById(character.id);
+        if (fresh) setPlayerExpandos(player, fresh);
+      }
+    }
+  } catch (error) {
+    console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Role mapping auto-assign failed:`, error);
+  }
+}
+
+function applyRoleMappingForPlayer(player: Player, character: Character): void {
+  try {
+    const resourcesDir = join(__dirname, '..', '..');
+    applyRoleMapping(character, externalRolesForPlayer(player as any, resourcesDir), player.nickname, player);
+  } catch (error) {
+    console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Role mapping lookup failed:`, error);
+  }
 }
 
 const fallbackLinkWarned = new Set<string>();
@@ -515,7 +595,13 @@ function onExternalProviderEvent(nick: unknown): void {
       } catch (_) {
         ext = null;
       }
-      if (ext) characterService.mirrorExternal(ext, { legacyNickname: String(nick ?? '') || null });
+      if (ext) {
+        const mirrored = characterService.mirrorExternal(ext, { legacyNickname: String(nick ?? '') || null });
+        if (mirrored) {
+          const resourcesDir = join(__dirname, '..', '..');
+          applyRoleMapping(mirrored, externalRolesForIdentifiers(resourcesDir, [String(nick ?? '')]), String(nick ?? mirrored.id));
+        }
+      }
     }
   } catch (error) {
     console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] External provider event handling failed:`, error);
@@ -546,6 +632,7 @@ Events.on('playerConnected', (player: Player) => {
       attempts++;
       const linked = linkPlayerCharacter(player);
       if (linked) {
+        applyRoleMappingForPlayer(player, linked);
         console.log(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Player linked on retry: ${player.nickname}`);
         return;
       }
@@ -572,6 +659,10 @@ Events.on('playerConnected', (player: Player) => {
   });
 
   console.log(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Player connected: ${player.nickname} (${character.firstName} ${character.lastName})`);
+
+  // Additive-only external role mapping (no-op unless roleMappingAutoAssign
+  // is enabled with a non-empty roleMapping in config).
+  applyRoleMappingForPlayer(player, character);
 });
 
 Events.on('playerDisconnected', (player: Player, reason: string) => {
@@ -1139,7 +1230,8 @@ Events.on('chatCommand', (player: Player, _message: string, command: string, arg
       // tokens before it are the character, tokens after it are the reason.
       const parseRoleArgs = (tokens: string[]): { characterRef: string; role: string; reason?: string } | null => {
         if (tokens.length < 2) return null;
-        const roleIndex = tokens.findIndex(tok => isKnownRoleName(normalizeRoleName(tok)));
+        const known = new Set(knownRoleNames());
+        const roleIndex = tokens.findIndex(tok => known.has(normalizeRoleName(tok)));
         if (roleIndex > 0) {
           return {
             characterRef: tokens.slice(0, roleIndex).join(' '),

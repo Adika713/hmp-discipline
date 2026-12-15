@@ -13,6 +13,15 @@
   "locale": "hu",
   "serverAdmins": [],
   "serverAdminGroups": [],
+  "adminRoleKeywords": [
+    "admin", "administrator", "administrators", "owner", "owners", "root",
+    "superadmin", "headadmin", "server-admin", "serveradmin",
+    "founder", "founders", "head", "staff",
+    "igazgató", "tulajdonos", "tulaj"
+  ],
+  "roleMapping": {},
+  "roleMappingAutoAssign": false,
+  "customRoles": [],
   "characterProvider": "auto",
   "characterProviderDataDir": "",
   "characterProviderConfig": null,

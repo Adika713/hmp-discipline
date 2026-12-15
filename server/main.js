@@ -8,6 +8,7 @@ const config_1 = require("./config");
 const services_1 = require("./services");
 const characterProvider_1 = require("./services/characterProvider");
 const adminDiscovery_1 = require("./services/adminDiscovery");
+const externalRoles_1 = require("./services/externalRoles");
 const constants_1 = require("../shared/constants");
 const utils_1 = require("../shared/utils");
 const locales_1 = require("../shared/locales");
@@ -41,6 +42,21 @@ async function initialize() {
         auditService = new services_1.AuditService(dbManager);
         permissionService = new services_1.PermissionService(dbManager);
         adminService = new services_1.AdminService(dbManager);
+        // Config-defined custom roles: seed/refresh their DB rows + permission
+        // links (built-ins cannot be redefined; unknown permission strings are
+        // skipped with a warning). No-op when customRoles is empty (default).
+        try {
+            const seededCustom = permissionService.seedCustomRoles(config.customRoles);
+            for (const warning of seededCustom.warnings) {
+                console.warn(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] customRoles: ${warning}`);
+            }
+            if (seededCustom.seeded.length) {
+                console.log(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Custom roles seeded from config: ${seededCustom.seeded.join(', ')}`);
+            }
+        }
+        catch (customRoleError) {
+            console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Custom role seeding failed:`, customRoleError);
+        }
         // External character provider (auto-detected per characterProvider
         // config). Mirroring is repeatable and load-order independent: events
         // and lazy linking keep rows fresh even if the provider starts later.
@@ -65,7 +81,7 @@ async function initialize() {
         // names and entry counts only — never player identifiers.
         try {
             const resourcesDir = (0, path_1.join)(__dirname, '..', '..');
-            const discovered = (0, adminDiscovery_1.discoverAdminIdentifiers)(resourcesDir);
+            const discovered = (0, adminDiscovery_1.discoverAdminIdentifiers)(resourcesDir, config.adminRoleKeywords);
             const configAdminCount = Array.isArray(config.serverAdmins) ? config.serverAdmins.length : 0;
             if (discovered.sources.length) {
                 const detail = discovered.sources.map(s => `${s.source} (${s.entries})`).join(', ');
@@ -114,13 +130,29 @@ function permDenied() {
 // Server-authoritative: every entry point re-checks permissions here
 // (checkPermission already includes the server-admin/owner bypass), resolves
 // the target character by ID or name, validates the role against the five
-// seeded roles, and audits successful changes.
+// built-in roles plus any config-defined custom roles, and audits changes.
 const KNOWN_ROLE_NAMES = ['student', 'prefect', 'professor', 'headmaster', 'administrator'];
 function normalizeRoleName(value) {
     return String(value ?? '').trim().toLowerCase();
 }
+/** Built-ins + configured custom roles + any role row present in the DB catalog. */
+function knownRoleNames() {
+    const names = new Set(KNOWN_ROLE_NAMES);
+    try {
+        const config = safeConfig();
+        for (const r of (0, utils_1.normalizeCustomRoles)(config?.customRoles).roles)
+            names.add(r.id);
+    }
+    catch (_) { }
+    try {
+        for (const r of permissionService.listRoles())
+            names.add(String(r.name).toLowerCase());
+    }
+    catch (_) { }
+    return [...names];
+}
 function isKnownRoleName(value) {
-    return KNOWN_ROLE_NAMES.includes(value);
+    return knownRoleNames().includes(value);
 }
 function resolveRoleTarget(input) {
     return caseService.resolveCharacterReferenceForRoles(input);
@@ -184,8 +216,9 @@ function auditRoleChange(action, actor, target, role, reason) {
 }
 function grantRoleToTarget(player, actor, targetInput, roleRaw, reasonRaw) {
     const role = normalizeRoleName(roleRaw);
-    if (!isKnownRoleName(role)) {
-        return { ok: false, response: (0, utils_1.createErrorResponse)((0, locales_1.t)('role_invalid', getLocale(), { roles: KNOWN_ROLE_NAMES.join(', ') }), 'invalid_role') };
+    const known = knownRoleNames();
+    if (!known.includes(role)) {
+        return { ok: false, response: (0, utils_1.createErrorResponse)((0, locales_1.t)('role_invalid', getLocale(), { roles: known.join(', ') }), 'invalid_role') };
     }
     let target;
     try {
@@ -211,8 +244,9 @@ function grantRoleToTarget(player, actor, targetInput, roleRaw, reasonRaw) {
 }
 function revokeRoleFromTarget(player, actor, targetInput, roleRaw, reasonRaw) {
     const role = normalizeRoleName(roleRaw);
-    if (!isKnownRoleName(role)) {
-        return { ok: false, response: (0, utils_1.createErrorResponse)((0, locales_1.t)('role_invalid', getLocale(), { roles: KNOWN_ROLE_NAMES.join(', ') }), 'invalid_role') };
+    const known = knownRoleNames();
+    if (!known.includes(role)) {
+        return { ok: false, response: (0, utils_1.createErrorResponse)((0, locales_1.t)('role_invalid', getLocale(), { roles: known.join(', ') }), 'invalid_role') };
     }
     let target;
     try {
@@ -243,6 +277,16 @@ function revokeRoleFromTarget(player, actor, targetInput, roleRaw, reasonRaw) {
 // its shared admin role files, honor them (nickname -> "admin"). Absence of
 // the files is fine; config serverAdmins/serverAdminGroups always work.
 let ecosystemAdminCache = null;
+/** Configured admin role words (`adminRoleKeywords`); defaults to the exact previously hardcoded list when unset. */
+function configuredAdminWords() {
+    try {
+        const config = safeConfig();
+        return (0, adminDiscovery_1.adminWordSetFromConfig)(config?.adminRoleKeywords);
+    }
+    catch (_) {
+        return (0, adminDiscovery_1.adminWordSetFromConfig)(undefined);
+    }
+}
 function ecosystemAdminNicknames() {
     try {
         const nowMs = Date.now();
@@ -256,8 +300,9 @@ function ecosystemAdminNicknames() {
             const permsPath = (0, path_1.join)(base, 'permissions.json');
             if ((0, fs_1.existsSync)(permsPath)) {
                 const perms = JSON.parse((0, fs_1.readFileSync)(permsPath, 'utf8'));
+                const words = configuredAdminWords();
                 for (const [nick, role] of Object.entries(perms || {})) {
-                    if (String(role).toLowerCase() === 'admin')
+                    if (words.has(String(role).trim().toLowerCase()))
                         mark(nick);
                 }
             }
@@ -267,7 +312,7 @@ function ecosystemAdminNicknames() {
             const rolesPath = (0, path_1.join)(base, 'roles.json');
             if ((0, fs_1.existsSync)(rolesPath)) {
                 const roles = JSON.parse((0, fs_1.readFileSync)(rolesPath, 'utf8'));
-                const adminWords = ['admin', 'administrator', 'owner', 'root', 'founder', 'superadmin', 'headadmin', 'head', 'staff', 'igazgató', 'tulajdonos', 'tulaj'];
+                const adminWords = configuredAdminWords();
                 for (const [nick, entry] of Object.entries(roles || {})) {
                     const e = entry;
                     const candidates = [];
@@ -281,7 +326,7 @@ function ecosystemAdminNicknames() {
                         if (typeof e.role === 'string')
                             candidates.push(e.role);
                     }
-                    if (candidates.some(c => adminWords.includes(c.trim().toLowerCase())))
+                    if (candidates.some(c => adminWords.has(c.trim().toLowerCase())))
                         mark(nick);
                 }
             }
@@ -330,7 +375,7 @@ function discoveredAdminIdentifiers() {
             return discoveredAdminCache.identifiers;
         }
         const resourcesDir = (0, path_1.join)(__dirname, '..', '..');
-        const { identifiers } = (0, adminDiscovery_1.discoverAdminIdentifiers)(resourcesDir);
+        const { identifiers } = (0, adminDiscovery_1.discoverAdminIdentifiers)(resourcesDir, [...configuredAdminWords()]);
         discoveredAdminCache = { at: nowMs, identifiers };
         return identifiers;
     }
@@ -376,6 +421,44 @@ function setPlayerExpandos(player, character) {
     player.disciplinePermissions = permissionService.getEffectivePermissions(character.id);
     player.disciplineRoles = characterService.getRoles(character.id).map(r => r.role);
     player.disciplineIsAdmin = (player.disciplineRoles || []).includes('administrator') || isServerAdminOrOwner(player);
+}
+/**
+ * Additive-only external -> discipline role mapping (`roleMapping` +
+ * `roleMappingAutoAssign`, default off). Runs on connect and external
+ * provider changes; never removes roles and never consults
+ * config.serverAdmins (the admin bypass, not a role grant).
+ */
+function applyRoleMapping(character, externalRoles, label, player) {
+    try {
+        const config = safeConfig();
+        if (!config || config.roleMappingAutoAssign !== true)
+            return;
+        const mapping = config.roleMapping;
+        if (!mapping || typeof mapping !== 'object' || Object.keys(mapping).length === 0)
+            return;
+        const results = characterService.applyExternalRoleMapping(character.id, externalRoles, mapping, (ext) => (0, locales_1.t)('role_auto_assign_reason', getLocale(), { external: ext }));
+        const newly = results.filter(r => r.assigned);
+        if (newly.length) {
+            console.log(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Role mapping applied for ${label}: ${newly.map(r => `${r.external} -> ${r.internal}`).join(', ')}`);
+            if (player) {
+                const fresh = characterService.findById(character.id);
+                if (fresh)
+                    setPlayerExpandos(player, fresh);
+            }
+        }
+    }
+    catch (error) {
+        console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Role mapping auto-assign failed:`, error);
+    }
+}
+function applyRoleMappingForPlayer(player, character) {
+    try {
+        const resourcesDir = (0, path_1.join)(__dirname, '..', '..');
+        applyRoleMapping(character, (0, externalRoles_1.externalRolesForPlayer)(player, resourcesDir), player.nickname, player);
+    }
+    catch (error) {
+        console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Role mapping lookup failed:`, error);
+    }
 }
 const fallbackLinkWarned = new Set();
 function linkPlayerCharacter(player) {
@@ -493,8 +576,13 @@ function onExternalProviderEvent(nick) {
             catch (_) {
                 ext = null;
             }
-            if (ext)
-                characterService.mirrorExternal(ext, { legacyNickname: String(nick ?? '') || null });
+            if (ext) {
+                const mirrored = characterService.mirrorExternal(ext, { legacyNickname: String(nick ?? '') || null });
+                if (mirrored) {
+                    const resourcesDir = (0, path_1.join)(__dirname, '..', '..');
+                    applyRoleMapping(mirrored, (0, externalRoles_1.externalRolesForIdentifiers)(resourcesDir, [String(nick ?? '')]), String(nick ?? mirrored.id));
+                }
+            }
         }
     }
     catch (error) {
@@ -526,6 +614,7 @@ Events.on('playerConnected', (player) => {
             attempts++;
             const linked = linkPlayerCharacter(player);
             if (linked) {
+                applyRoleMappingForPlayer(player, linked);
                 console.log(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Player linked on retry: ${player.nickname}`);
                 return;
             }
@@ -550,6 +639,9 @@ Events.on('playerConnected', (player) => {
         userAgent: null
     });
     console.log(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Player connected: ${player.nickname} (${character.firstName} ${character.lastName})`);
+    // Additive-only external role mapping (no-op unless roleMappingAutoAssign
+    // is enabled with a non-empty roleMapping in config).
+    applyRoleMappingForPlayer(player, character);
 });
 Events.on('playerDisconnected', (player, reason) => {
     if (!isInitialized || !player.disciplineCharacterId)
@@ -1123,7 +1215,8 @@ Events.on('chatCommand', (player, _message, command, args) => {
             const parseRoleArgs = (tokens) => {
                 if (tokens.length < 2)
                     return null;
-                const roleIndex = tokens.findIndex(tok => isKnownRoleName(normalizeRoleName(tok)));
+                const known = new Set(knownRoleNames());
+                const roleIndex = tokens.findIndex(tok => known.has(normalizeRoleName(tok)));
                 if (roleIndex > 0) {
                     return {
                         characterRef: tokens.slice(0, roleIndex).join(' '),

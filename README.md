@@ -27,7 +27,7 @@ Semmi más: nincs build, nincs `npm install`, nincs config-kotrás az alapműkö
 - **Case Timeline** - Chronological history derived from the audit trail (creation, status changes, assignment, witnesses, closure)
 - **Repeat-Offender Dossier** - Per-character case aggregates with a repeat-offender flag (≥3 cases in 30 days or ≥5 total)
 - **Settings Page** - Sidebar tab with client-side language (HU/EN, persisted per client) and broadcast-toast preferences, own-character info, version/admin badge
-- **Role Management** - Permissions page + `/discipline role` chat commands to grant/revoke the five internal roles (student, prefect, professor, headmaster, administrator) by character name or ID, with permission gates, last-administrator protection, and audit logging
+- **Role Management** - Permissions page + `/discipline role` chat commands to grant/revoke the internal roles (student, prefect, professor, headmaster, administrator) by character name or ID, with permission gates, last-administrator protection, and audit logging; plus configurable admin keywords, external-rank mapping, and optional custom roles (below)
 - **Witness Statements** - Submit, verify, dispute, and manage witness testimonies
 - **Audit Logging** - Comprehensive audit trail for all system actions
 - **Admin Provisioning** - Secure one-time secret for initial administrator setup
@@ -184,6 +184,43 @@ administrator (server admins/owners always bypass the checks below):
 So to make a professor without full admin rights: an existing headmaster or
 administrator assigns the `professor` role (UI or chat) — no `serverAdmins`
 entry or provisioning secret needed.
+
+#### Configurable admin keywords, rank mapping & custom roles (all optional, defaults unchanged)
+
+All three are configured in `config/default.json` and are **off/empty by
+default** (behavior identical to before):
+
+- **`adminRoleKeywords`** — role words treated as admin/owner during
+  ecosystem auto-detection (case-insensitive). The default list is the exact
+  previously hardcoded set (`admin`, `owner`, `root`, `founder`, `head`,
+  `staff`, `igazgató`, `tulaj`, …). Add your server's own rank words, e.g.
+  `"auror"`, `"miniszter"`, `"igazgato"`, `"direktor"`, `"fonok"` — anyone
+  whose external role file records them as e.g. `auror` is then detected as
+  admin/owner. An empty list disables word-based detection (discovery stays
+  fail-closed; explicit admin lists + `serverAdmins` still work).
+- **`roleMapping` + `roleMappingAutoAssign`** — map external staff ranks to
+  discipline roles automatically. Set `"roleMappingAutoAssign": true` and,
+  e.g. `"roleMapping": { "teacher": "professor", "oktato": "professor",
+  "director": "headmaster", "moderator": "prefect", "admin":
+  "administrator" }` (keys case-insensitive; values are discipline role ids,
+  built-in or custom). On connect, the player's external roles are read from
+  the same discovery sources (academy-ui `permissions.json`/`roles.json`,
+  admin/role resource files, server-root admin-data files, runtime player
+  groups) and mapped roles are **additively** assigned — never removed, never
+  downgraded, manual grants untouched, and `serverAdmins` is never used as a
+  mapping source.
+- **`customRoles`** — add your own discipline role, e.g.
+  `"customRoles": [{ "id": "auror", "labels": { "hu": "Auror", "en": "Auror" },
+  "permissions": ["discipline.case.read_all", "discipline.witness.read_all"] }]`.
+  Ids must not collide with the built-ins (`student`, `prefect`, `professor`,
+  `headmaster`, `administrator`) — built-in ids cannot be redefined or have
+  their permissions changed via config. Permission strings must already exist
+  (unknown ones are skipped with a startup warning). Custom roles then appear
+  in `roles:list`, the Permissions page (localized labels from `labels`, id
+  fallback), and `/discipline role add|remove`, and their permissions count
+  toward effective permissions. They never count as `administrator` for
+  last-administrator protection. See `docs/CONFIGURATION.md` (Role Management)
+  for details.
 
 ### Case Workflow
 

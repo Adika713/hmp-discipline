@@ -401,6 +401,8 @@ const en: Dict = {
   perm_confirm_revoke_admin_title: 'Revoke administrator role?',
   perm_confirm_revoke_admin: 'Revoke the administrator role from {name}?',
   perm_confirm_revoke_admin_hint: 'The last administrator cannot be removed. This change is recorded in the audit log.',
+  perm_custom_role: 'Custom role',
+  role_auto_assign_reason: 'Auto-assigned from external role mapping: {external}',
 };
 
 const hu: Dict = {
@@ -785,6 +787,8 @@ const hu: Dict = {
   perm_confirm_revoke_admin_title: 'Adminisztrátori szerepkör visszavonása?',
   perm_confirm_revoke_admin: 'Biztosan visszavonod az adminisztrátori szerepkört ettől: {name}?',
   perm_confirm_revoke_admin_hint: 'Az utolsó adminisztrátor nem távolítható el. A módosítás rögzül a naplóban.',
+  perm_custom_role: 'Egyéni szerepkör',
+  role_auto_assign_reason: 'Automatikus hozzárendelés külső szerepkör alapján: {external}',
 };
 
 export const LOCALES: Record<Locale, Dict> = { hu, en };
