@@ -375,6 +375,13 @@ class CharacterService {
         if (!character) {
             throw new Error('Character not found');
         }
+        // Idempotent: character_roles has no unique (character_id, role_id)
+        // constraint, so re-granting a held role returns the existing row
+        // instead of inserting a duplicate assignment.
+        const existing = this.characterRoles.findByCharacter(characterId)
+            .find(a => a.role === roleName);
+        if (existing)
+            return existing;
         return this.characterRoles.assign(characterId, role.id, assignedBy, expiresAt, reason);
     }
     revokeRole(characterId, roleName) {
@@ -434,6 +441,24 @@ class CharacterService {
         if (!role)
             return [];
         return this.roles.getPermissions(role.id).map(p => p.name);
+    }
+    getAllRoleInfos() {
+        return this.roles.findAll();
+    }
+    getRoleCatalog() {
+        return this.roles.findAll().map(r => ({
+            name: r.name,
+            displayName: r.displayName,
+            description: r.description,
+            hierarchyLevel: r.hierarchyLevel,
+            permissions: this.roles.getPermissions(r.id).map(p => p.name)
+        }));
+    }
+    countRoleHolders(roleName) {
+        const role = this.roles.findByName(roleName);
+        if (!role)
+            return 0;
+        return this.characterRoles.findByRole(role.id).length;
     }
 }
 exports.CharacterService = CharacterService;
@@ -573,6 +598,12 @@ class CaseService {
                 throw this.ambiguousNameError(partialExt.map(asCharacter));
         }
         throw new Error(`${label} character not found`);
+    }
+    // Public entry point for role management: resolve a role target given as
+    // character ID or name using the same tiers/ambiguity rules as subject
+    // resolution. Never returns raw provider text as a discipline id.
+    resolveCharacterReferenceForRoles(input) {
+        return this.resolveCharacterReference(input, 'subject');
     }
     create(data, actorId, actorName) {
         if (!data.reportedBy || !this.characters.findById(data.reportedBy)) {
@@ -1041,6 +1072,12 @@ class PermissionService {
     }
     getRoles(characterId) {
         return this.characterService.getRoles(characterId);
+    }
+    listRoles() {
+        return this.characterService.getRoleCatalog();
+    }
+    countRoleHolders(role) {
+        return this.characterService.countRoleHolders(role);
     }
 }
 exports.PermissionService = PermissionService;

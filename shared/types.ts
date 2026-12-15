@@ -20,6 +20,14 @@ export interface RoleInfo {
   createdAt: number;
 }
 
+export interface RoleCatalogEntry {
+  name: Role;
+  displayName: string;
+  description: string | null;
+  hierarchyLevel: number;
+  permissions: Permission[];
+}
+
 export interface PermissionInfo {
   id: string;
   name: Permission;

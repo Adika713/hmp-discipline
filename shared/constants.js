@@ -3,7 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.DISCIPLINE_CONSTANTS = void 0;
 exports.DISCIPLINE_CONSTANTS = {
     RESOURCE_NAME: 'hmp-hogwarts-discipline',
-    VERSION: '1.1.0',
+    VERSION: '1.2.0',
     // Repeat-offender dossier thresholds (derived from case data, no storage):
     // flagged when casesLast30Days >= REPEAT_OFFENDER_MIN_30D OR totalCases >= REPEAT_OFFENDER_MIN_TOTAL.
     REPEAT_OFFENDER_MIN_30D: 3,

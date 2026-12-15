@@ -199,7 +199,31 @@ These are primarily for reference; actual server binding is controlled by Arcane
 - `characters` - Character search and profiles (with repeat-offender dossier)
 - `character_detail` - Full character profile
 - `audit_log` - Audit log viewer
+- `permissions` - Role management: search a character by name/ID and grant or revoke the internal roles (visible only with `discipline.permission.view` or server-admin status)
 - `settings` - Language/notifications preferences, own character, about/version
+
+### Role Management
+
+Internal discipline roles (`student`, `prefect`, `professor`, `headmaster`,
+`administrator`) are managed from the **Permissions** page (F7, Adminisztráció
+group) or from chat (`/discipline role ...`). No config keys are involved;
+the checks are server-side permission gates (server admins/owners detected
+via `serverAdmins`/`serverAdminGroups`/auto-detection always bypass them):
+
+| Action | Permission | Default holders |
+|--------|------------|-----------------|
+| View a character's roles (`roles:list`, `characters:roles:get`, `/discipline role list`) | `discipline.permission.view` | professor, headmaster, administrator |
+| Grant a role (`characters:roles:grant`, `/discipline role add`) | `discipline.permission.grant` | headmaster, administrator |
+| Revoke a role (`characters:roles:revoke`, `/discipline role remove`) | `discipline.permission.revoke` | headmaster, administrator |
+
+Rules: characters are resolved by ID or (full) name with the usual
+ambiguity handling; roles must be one of the five seeded names; granting an
+already-held role is an idempotent no-op; revoking `administrator` from the
+last remaining administrator is refused ("Cannot remove the last
+administrator"); every successful change is audited as `role_assigned` /
+`role_revoked` with actor, target character, role, and optional reason.
+Granting a non-administrator role (e.g. `professor`) never makes the target a
+server admin.
 
 ### Client-Side Preferences (Settings Page)
 

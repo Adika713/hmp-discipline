@@ -110,6 +110,135 @@ function getLocale() {
 function permDenied() {
     return (0, utils_1.createErrorResponse)((0, locales_1.t)('insufficient_permissions', getLocale()), 'insufficient_permissions');
 }
+// --- Role management (Permissions page + /discipline role chat commands) ---
+// Server-authoritative: every entry point re-checks permissions here
+// (checkPermission already includes the server-admin/owner bypass), resolves
+// the target character by ID or name, validates the role against the five
+// seeded roles, and audits successful changes.
+const KNOWN_ROLE_NAMES = ['student', 'prefect', 'professor', 'headmaster', 'administrator'];
+function normalizeRoleName(value) {
+    return String(value ?? '').trim().toLowerCase();
+}
+function isKnownRoleName(value) {
+    return KNOWN_ROLE_NAMES.includes(value);
+}
+function resolveRoleTarget(input) {
+    return caseService.resolveCharacterReferenceForRoles(input);
+}
+function roleTargetError(error) {
+    const msg = error instanceof Error ? error.message : '';
+    if (/character not found/i.test(msg) || /character is required/i.test(msg)) {
+        return (0, utils_1.createErrorResponse)((0, locales_1.t)('character_not_found', getLocale()));
+    }
+    return (0, utils_1.createErrorResponse)((0, locales_1.localizeMessage)(msg || (0, locales_1.t)('character_not_found', getLocale()), getLocale()));
+}
+function sanitizeRoleReason(value) {
+    const reason = String(value ?? '').trim();
+    return reason ? reason.slice(0, 500) : undefined;
+}
+function buildRoleOverview(player, target) {
+    const assignments = characterService.getRoles(target.id);
+    const serverAdmin = isServerAdminOrOwner(player);
+    const isSelf = target.id === (getCharacterForPlayer(player)?.id || '');
+    return {
+        character: {
+            id: target.id,
+            firstName: target.firstName,
+            lastName: target.lastName,
+            house: target.house,
+            year: target.year,
+            isActive: target.isActive
+        },
+        roles: assignments.map(a => a.role),
+        assignments,
+        effectivePermissions: serverAdmin && isSelf
+            ? Object.values(constants_1.DISCIPLINE_CONSTANTS.PERMISSIONS)
+            : permissionService.getEffectivePermissions(target.id),
+        catalog: permissionService.listRoles(),
+        viewer: {
+            isAdmin: serverAdmin,
+            isSelf,
+            canView: checkPermission(player, 'discipline.permission.view'),
+            canGrant: checkPermission(player, 'discipline.permission.grant'),
+            canRevoke: checkPermission(player, 'discipline.permission.revoke')
+        }
+    };
+}
+function auditRoleChange(action, actor, target, role, reason) {
+    try {
+        auditService.log({
+            action,
+            actorId: actor.id,
+            actorName: `${actor.firstName} ${actor.lastName}`,
+            targetType: 'character',
+            targetId: target.id,
+            targetName: `${target.firstName} ${target.lastName}`,
+            details: { role, characterId: target.id, reason: reason || null },
+            ipAddress: null,
+            userAgent: null
+        });
+    }
+    catch (error) {
+        console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] auditRoleChange(${action}) failed:`, error);
+    }
+}
+function grantRoleToTarget(player, actor, targetInput, roleRaw, reasonRaw) {
+    const role = normalizeRoleName(roleRaw);
+    if (!isKnownRoleName(role)) {
+        return { ok: false, response: (0, utils_1.createErrorResponse)((0, locales_1.t)('role_invalid', getLocale(), { roles: KNOWN_ROLE_NAMES.join(', ') }), 'invalid_role') };
+    }
+    let target;
+    try {
+        target = resolveRoleTarget(targetInput);
+    }
+    catch (error) {
+        console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] role target resolution failed:`, error instanceof Error ? error.message : error);
+        return { ok: false, response: roleTargetError(error) };
+    }
+    const reason = sanitizeRoleReason(reasonRaw);
+    const alreadyAssigned = characterService.hasRole(target.id, role);
+    if (!alreadyAssigned) {
+        permissionService.assignRole(target.id, role, actor.id, undefined, reason);
+        auditRoleChange('role_assigned', actor, target, role, reason);
+        if (target.id === actor.id) {
+            try {
+                setPlayerExpandos(player, target);
+            }
+            catch (_) { }
+        }
+    }
+    return { ok: true, alreadyAssigned, overview: buildRoleOverview(player, target) };
+}
+function revokeRoleFromTarget(player, actor, targetInput, roleRaw, reasonRaw) {
+    const role = normalizeRoleName(roleRaw);
+    if (!isKnownRoleName(role)) {
+        return { ok: false, response: (0, utils_1.createErrorResponse)((0, locales_1.t)('role_invalid', getLocale(), { roles: KNOWN_ROLE_NAMES.join(', ') }), 'invalid_role') };
+    }
+    let target;
+    try {
+        target = resolveRoleTarget(targetInput);
+    }
+    catch (error) {
+        console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] role target resolution failed:`, error instanceof Error ? error.message : error);
+        return { ok: false, response: roleTargetError(error) };
+    }
+    const reason = sanitizeRoleReason(reasonRaw);
+    const wasAssigned = characterService.hasRole(target.id, role);
+    if (wasAssigned && role === 'administrator' && permissionService.countRoleHolders('administrator') <= 1) {
+        return { ok: false, response: (0, utils_1.createErrorResponse)((0, locales_1.t)('cannot_remove_last_administrator', getLocale()), 'last_administrator') };
+    }
+    const revoked = wasAssigned ? permissionService.revokeRole(target.id, role) : false;
+    if (revoked) {
+        auditRoleChange('role_revoked', actor, target, role, reason);
+        if (target.id === actor.id) {
+            try {
+                setPlayerExpandos(player, target);
+            }
+            catch (_) { }
+        }
+    }
+    return { ok: true, wasAssigned: revoked, overview: buildRoleOverview(player, target) };
+}
 // Optional ecosystem integration: if the sibling academy-ui resource keeps
 // its shared admin role files, honor them (nickname -> "admin"). Absence of
 // the files is fine; config serverAdmins/serverAdminGroups always work.
@@ -722,6 +851,76 @@ function handleUIAction(player, character, action) {
             }
             break;
         }
+        case 'roles:list': {
+            if (!checkPermission(player, 'discipline.permission.view')) {
+                emitResponse(player, action.requestId, permDenied());
+                return;
+            }
+            try {
+                emitResponse(player, action.requestId, (0, utils_1.createSuccessResponse)(permissionService.listRoles()));
+            }
+            catch (error) {
+                console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] roles:list failed:`, error);
+                emitResponse(player, action.requestId, (0, utils_1.createErrorResponse)((0, locales_1.t)('internal_error', getLocale(), { message: (0, locales_1.t)('failed_load_roles', getLocale()) })));
+            }
+            break;
+        }
+        case 'characters:roles:get': {
+            if (!checkPermission(player, 'discipline.permission.view')) {
+                emitResponse(player, action.requestId, permDenied());
+                return;
+            }
+            try {
+                const targetInput = action.payload.character ?? action.payload.characterId ?? action.payload.id ?? action.payload.query ?? '';
+                const target = resolveRoleTarget(targetInput);
+                emitResponse(player, action.requestId, (0, utils_1.createSuccessResponse)(buildRoleOverview(player, target)));
+            }
+            catch (error) {
+                console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] characters:roles:get failed:`, error instanceof Error ? error.message : error);
+                emitResponse(player, action.requestId, roleTargetError(error));
+            }
+            break;
+        }
+        case 'characters:roles:grant': {
+            if (!checkPermission(player, 'discipline.permission.grant')) {
+                emitResponse(player, action.requestId, permDenied());
+                return;
+            }
+            try {
+                const targetInput = action.payload.character ?? action.payload.characterId ?? action.payload.id ?? '';
+                const result = grantRoleToTarget(player, character, targetInput, action.payload.role, action.payload.reason);
+                if (!result.ok) {
+                    emitResponse(player, action.requestId, result.response);
+                    return;
+                }
+                emitResponse(player, action.requestId, (0, utils_1.createSuccessResponse)({ alreadyAssigned: result.alreadyAssigned, ...result.overview }, result.alreadyAssigned ? (0, locales_1.t)('role_already_assigned', getLocale()) : (0, locales_1.t)('role_assigned', getLocale())));
+            }
+            catch (error) {
+                console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] characters:roles:grant failed:`, error);
+                emitResponse(player, action.requestId, (0, utils_1.createErrorResponse)((0, locales_1.t)('internal_error', getLocale(), { message: (0, locales_1.t)('failed_grant_role', getLocale()) })));
+            }
+            break;
+        }
+        case 'characters:roles:revoke': {
+            if (!checkPermission(player, 'discipline.permission.revoke')) {
+                emitResponse(player, action.requestId, permDenied());
+                return;
+            }
+            try {
+                const targetInput = action.payload.character ?? action.payload.characterId ?? action.payload.id ?? '';
+                const result = revokeRoleFromTarget(player, character, targetInput, action.payload.role, action.payload.reason);
+                if (!result.ok) {
+                    emitResponse(player, action.requestId, result.response);
+                    return;
+                }
+                emitResponse(player, action.requestId, (0, utils_1.createSuccessResponse)({ wasAssigned: result.wasAssigned, ...result.overview }, result.wasAssigned ? (0, locales_1.t)('role_revoked', getLocale()) : (0, locales_1.t)('role_not_assigned', getLocale())));
+            }
+            catch (error) {
+                console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] characters:roles:revoke failed:`, error);
+                emitResponse(player, action.requestId, (0, utils_1.createErrorResponse)((0, locales_1.t)('internal_error', getLocale(), { message: (0, locales_1.t)('failed_revoke_role', getLocale()) })));
+            }
+            break;
+        }
         case 'permissions:grant': {
             if (!checkPermission(player, 'discipline.permission.grant')) {
                 emitResponse(player, action.requestId, permDenied());
@@ -909,6 +1108,110 @@ Events.on('chatCommand', (player, _message, command, args) => {
                 player.sendChat((0, locales_1.t)('chat_provision_usage', getLocale()));
             }
             break;
+        case 'role': {
+            const roleLocale = getLocale();
+            const chatAction = String(args[1] || '').toLowerCase();
+            const actor = getCharacterForPlayer(player);
+            if (!actor) {
+                console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] /discipline role ${chatAction} failed for ${player.nickname}: no linked character`);
+                player.sendChat((0, locales_1.t)('chat_link_failed', roleLocale));
+                break;
+            }
+            // Character may be a multi-word full name, so for add/remove the role
+            // is located as the first known-role token after the sub-action:
+            // tokens before it are the character, tokens after it are the reason.
+            const parseRoleArgs = (tokens) => {
+                if (tokens.length < 2)
+                    return null;
+                const roleIndex = tokens.findIndex(tok => isKnownRoleName(normalizeRoleName(tok)));
+                if (roleIndex > 0) {
+                    return {
+                        characterRef: tokens.slice(0, roleIndex).join(' '),
+                        role: normalizeRoleName(tokens[roleIndex]),
+                        reason: tokens.slice(roleIndex + 1).join(' ') || undefined
+                    };
+                }
+                if (roleIndex === 0)
+                    return null;
+                return {
+                    characterRef: tokens.slice(0, -1).join(' '),
+                    role: normalizeRoleName(tokens[tokens.length - 1]),
+                    reason: undefined
+                };
+            };
+            try {
+                if (chatAction === 'list') {
+                    if (!checkPermission(player, 'discipline.permission.view')) {
+                        player.sendChat((0, locales_1.t)('insufficient_permissions', roleLocale));
+                        break;
+                    }
+                    const characterRef = args.slice(2).join(' ');
+                    if (!characterRef) {
+                        player.sendChat((0, locales_1.t)('chat_role_usage', roleLocale));
+                        break;
+                    }
+                    const target = resolveRoleTarget(characterRef);
+                    const roles = characterService.getRoles(target.id).map(r => r.role);
+                    player.sendChat((0, locales_1.t)('chat_role_list', roleLocale, {
+                        name: `${target.firstName} ${target.lastName}`,
+                        roles: roles.join(', ') || (0, locales_1.t)('chat_no_roles', roleLocale)
+                    }));
+                }
+                else if (chatAction === 'add') {
+                    if (!checkPermission(player, 'discipline.permission.grant')) {
+                        player.sendChat((0, locales_1.t)('insufficient_permissions', roleLocale));
+                        break;
+                    }
+                    const parsed = parseRoleArgs(args.slice(2));
+                    if (!parsed) {
+                        player.sendChat((0, locales_1.t)('chat_role_usage', roleLocale));
+                        break;
+                    }
+                    const result = grantRoleToTarget(player, actor, parsed.characterRef, parsed.role, parsed.reason);
+                    if (!result.ok) {
+                        player.sendChat(result.response.error || (0, locales_1.t)('chat_role_failed', roleLocale));
+                        break;
+                    }
+                    const c = result.overview.character;
+                    player.sendChat((0, locales_1.t)(result.alreadyAssigned ? 'chat_role_already' : 'chat_role_added', roleLocale, { name: `${c.firstName} ${c.lastName}`, role: parsed.role }));
+                }
+                else if (chatAction === 'remove') {
+                    if (!checkPermission(player, 'discipline.permission.revoke')) {
+                        player.sendChat((0, locales_1.t)('insufficient_permissions', roleLocale));
+                        break;
+                    }
+                    const parsed = parseRoleArgs(args.slice(2));
+                    if (!parsed) {
+                        player.sendChat((0, locales_1.t)('chat_role_usage', roleLocale));
+                        break;
+                    }
+                    const result = revokeRoleFromTarget(player, actor, parsed.characterRef, parsed.role, parsed.reason);
+                    if (!result.ok) {
+                        player.sendChat(result.response.error || (0, locales_1.t)('chat_role_failed', roleLocale));
+                        break;
+                    }
+                    const c = result.overview.character;
+                    player.sendChat((0, locales_1.t)(result.wasAssigned ? 'chat_role_removed' : 'chat_role_not_assigned', roleLocale, { name: `${c.firstName} ${c.lastName}`, role: parsed.role }));
+                }
+                else {
+                    player.sendChat((0, locales_1.t)('chat_role_usage', roleLocale));
+                }
+            }
+            catch (error) {
+                const msg = error instanceof Error ? error.message : '';
+                console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] /discipline role ${chatAction} failed:`, error);
+                if (/character not found/i.test(msg) || /character is required/i.test(msg)) {
+                    player.sendChat((0, locales_1.t)('character_not_found', roleLocale));
+                }
+                else if (msg.startsWith('Multiple characters match')) {
+                    player.sendChat((0, locales_1.localizeMessage)(msg, roleLocale));
+                }
+                else {
+                    player.sendChat((0, locales_1.t)('chat_role_failed', roleLocale));
+                }
+            }
+            break;
+        }
         case 'help':
         default: {
             const helpLocale = getLocale();
@@ -917,6 +1220,9 @@ Events.on('chatCommand', (player, _message, command, args) => {
             player.sendChat((0, locales_1.t)('chat_help_provision_create', helpLocale));
             player.sendChat((0, locales_1.t)('chat_help_provision', helpLocale));
             player.sendChat((0, locales_1.t)('chat_help_link', helpLocale));
+            player.sendChat((0, locales_1.t)('chat_help_role_list', helpLocale));
+            player.sendChat((0, locales_1.t)('chat_help_role_add', helpLocale));
+            player.sendChat((0, locales_1.t)('chat_help_role_remove', helpLocale));
             break;
         }
     }

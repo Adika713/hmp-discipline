@@ -2,7 +2,7 @@ import { CharacterRepository, RoleRepository, CharacterRoleRepository, Character
 import { CaseRepository, WitnessRepository, AuditRepository } from '../database/caseRepositories';
 import { ConfigManager, getConfigManager } from '../config';
 import { DatabaseManager, getDatabaseManager } from '../database';
-import { Character, Role, RoleAssignment, PermissionGrant, Case, WitnessStatement, AuditLog, PaginatedResponse, Permission, CaseFilters, AuditFilters, RoleInfo, PermissionInfo, CharacterDossierStats, CaseTimelineEntry } from '../../shared/types';
+import { Character, Role, RoleAssignment, PermissionGrant, Case, WitnessStatement, AuditLog, PaginatedResponse, Permission, CaseFilters, AuditFilters, RoleInfo, RoleCatalogEntry, PermissionInfo, CharacterDossierStats, CaseTimelineEntry } from '../../shared/types';
 import { generateId, now, hashSecret, verifySecret, createSuccessResponse, createErrorResponse, hasPermission, combinePermissions, getRolePermissions, validateCharacterInput } from '../../shared/utils';
 import { DISCIPLINE_CONSTANTS } from '../../shared/constants';
 import { ExternalCharacter, getProviderChain, sanitizeExternalId } from './characterProvider';
@@ -389,6 +389,13 @@ export class CharacterService {
       throw new Error('Character not found');
     }
 
+    // Idempotent: character_roles has no unique (character_id, role_id)
+    // constraint, so re-granting a held role returns the existing row
+    // instead of inserting a duplicate assignment.
+    const existing = this.characterRoles.findByCharacter(characterId)
+      .find(a => a.role === roleName);
+    if (existing) return existing;
+
     return this.characterRoles.assign(characterId, role.id, assignedBy, expiresAt, reason);
   }
 
@@ -458,6 +465,26 @@ export class CharacterService {
     const role = this.roles.findByName(roleName);
     if (!role) return [];
     return this.roles.getPermissions(role.id).map(p => p.name);
+  }
+
+  getAllRoleInfos(): RoleInfo[] {
+    return this.roles.findAll();
+  }
+
+  getRoleCatalog(): RoleCatalogEntry[] {
+    return this.roles.findAll().map(r => ({
+      name: r.name,
+      displayName: r.displayName,
+      description: r.description,
+      hierarchyLevel: r.hierarchyLevel,
+      permissions: this.roles.getPermissions(r.id).map(p => p.name)
+    }));
+  }
+
+  countRoleHolders(roleName: Role): number {
+    const role = this.roles.findByName(roleName);
+    if (!role) return 0;
+    return this.characterRoles.findByRole(role.id).length;
   }
 }
 
@@ -604,6 +631,13 @@ export class CaseService {
     }
 
     throw new Error(`${label} character not found`);
+  }
+
+  // Public entry point for role management: resolve a role target given as
+  // character ID or name using the same tiers/ambiguity rules as subject
+  // resolution. Never returns raw provider text as a discipline id.
+  resolveCharacterReferenceForRoles(input: unknown): Character {
+    return this.resolveCharacterReference(input, 'subject');
   }
 
   create(data: Omit<Case, 'id' | 'caseNumber' | 'createdAt' | 'updatedAt' | 'closedAt' | 'closedBy' | 'closureReason'>, actorId: string, actorName: string): Case {
@@ -1090,6 +1124,14 @@ export class PermissionService {
 
   getRoles(characterId: string): RoleAssignment[] {
     return this.characterService.getRoles(characterId);
+  }
+
+  listRoles(): RoleCatalogEntry[] {
+    return this.characterService.getRoleCatalog();
+  }
+
+  countRoleHolders(role: string): number {
+    return this.characterService.countRoleHolders(role as Role);
   }
 }
 

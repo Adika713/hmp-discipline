@@ -27,6 +27,7 @@ Semmi más: nincs build, nincs `npm install`, nincs config-kotrás az alapműkö
 - **Case Timeline** - Chronological history derived from the audit trail (creation, status changes, assignment, witnesses, closure)
 - **Repeat-Offender Dossier** - Per-character case aggregates with a repeat-offender flag (≥3 cases in 30 days or ≥5 total)
 - **Settings Page** - Sidebar tab with client-side language (HU/EN, persisted per client) and broadcast-toast preferences, own-character info, version/admin badge
+- **Role Management** - Permissions page + `/discipline role` chat commands to grant/revoke the five internal roles (student, prefect, professor, headmaster, administrator) by character name or ID, with permission gates, last-administrator protection, and audit logging
 - **Witness Statements** - Submit, verify, dispute, and manage witness testimonies
 - **Audit Logging** - Comprehensive audit trail for all system actions
 - **Admin Provisioning** - Secure one-time secret for initial administrator setup
@@ -136,6 +137,9 @@ only server admins or existing `discipline.admin.provision` holders may run).
 | `/discipline cases list` | List recent cases |
 | `/discipline provision create` | Create new admin provisioning secret |
 | `/discipline provision <secret>` | Use provisioning secret to become admin |
+| `/discipline role list <character>` | Show a character's roles (`discipline.permission.view` or server admin) |
+| `/discipline role add <character> <role> [reason...]` | Grant a role (`discipline.permission.grant` or server admin) |
+| `/discipline role remove <character> <role> [reason...]` | Revoke a role (`discipline.permission.revoke` or server admin) |
 | `/discipline help` | Show help |
 
 ### Administrator Provisioning
@@ -154,6 +158,32 @@ only server admins or existing `discipline.admin.provision` holders may run).
 | **Professor** | 3 | All prefect + update any case, close cases, manage witnesses |
 | **Headmaster** | 4 | All professor + delete cases, manage permissions/roles |
 | **Administrator** | 5 | All permissions including admin provisioning, config, database |
+
+### Role Management (Permissions Page & Chat)
+
+Internal roles can be granted without making anyone a full server
+administrator (server admins/owners always bypass the checks below):
+
+- **UI:** F7 → **Permissions** (sidebar, Adminisztráció group; visible only to
+  server admins/owners or holders of `discipline.permission.view`). Search a
+  character by name or ID, then Assign/Revoke each of the five roles with an
+  optional reason. Revoking `administrator` asks for confirmation.
+- **Chat:** `/discipline role list|add|remove <character> <role> [reason...]`
+  (character by ID or full name; role is one of `student`, `prefect`,
+  `professor`, `headmaster`, `administrator`).
+- **Gates:** view = `discipline.permission.view` (held by professor+),
+  grant = `discipline.permission.grant`, revoke = `discipline.permission.revoke`
+  (held by headmaster+). By default only headmasters/administrators can grant
+  or revoke; a non-admin holder of the grant/revoke permission may do so by
+  design (including for themselves).
+- **Safety:** granting an already-held role is a no-op success; the last
+  remaining `administrator` cannot be revoked ("Cannot remove the last
+  administrator"). Every change is written to the audit log
+  (`role_assigned` / `role_revoked` with actor, target, role, and reason).
+
+So to make a professor without full admin rights: an existing headmaster or
+administrator assigns the `professor` role (UI or chat) — no `serverAdmins`
+entry or provisioning secret needed.
 
 ### Case Workflow
 
