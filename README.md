@@ -191,31 +191,62 @@ instead of discipline-local rows. One top-level setting in
 
 | Value | Behaviour |
 |-------|-----------|
-| `auto` (default) | Use `academy_characters` if installed, else `hmp_characters` if installed, else standalone rows. |
+| `auto` (default) | Known adapters if installed (`academy_characters`, then `hmp_characters`, then any discovered `*character*` resource), then the configured `generic` provider, then fallback identities. |
 | `academy_characters` | Force the `academy-characters` resource (JSON-per-account files in its `server/data/` folder). |
 | `hmp_characters` | Force an `hmp_characters` resource using the same JSON-per-account layout. |
+| `generic` | Force the config-driven generic provider (below) — works with **any** custom character script. |
 | `standalone` | Always use discipline-local characters (auto-created on first link). |
 
 When a provider is active, discipline mirrors the provider's
 name/house/year into its own `characters` table (keyed by provider +
-sanitized account nickname) and **never creates placeholder
-“Student” characters** for players who have a provider character.
-Legacy placeholders linked to the same player are upgraded in place, so
-roles and case history are preserved. Players who have not created their
-provider character yet are linked lazily on the next UI open/action.
-Case/witness subjects and assignees also resolve by provider-side
-nickname and by provider-only names (mirrored on demand).
+external id). Mirroring is an idempotent upsert across all identity keys
+(external id, server id, account id, legacy placeholder name): repeated
+mirrors never duplicate rows or hit unique constraints, split rows are
+consolidated preserving id/roles/case history, and players whose
+provider character does not exist (yet) link via a **fallback identity**
+built from their own identifiers (display name/nickname) — linking never
+fails, and a later provider match upgrades the fallback row in place.
+Case/witness subjects and assignees also resolve by provider-side ids
+and by provider-only names (mirrored on demand).
 
-Start order is not critical: detection is repeated per action and the
-provider's `academy:player:entered` / `academy:character:created` /
+**Plugging in any custom character script (config only)** — set
+`characterProviderConfig` and match by whatever identity fields your
+players carry (`steamId`, `discordId`, `license`, `serverId`,
+`nickname`, …; order via `characterProviderIdentifiers`). External
+sources are read-only; discipline never writes to them:
+
+```json
+{
+  "characterProvider": "generic",
+  "characterProviderConfig": {
+    "sourceType": "sqlite",
+    "dbPath": "data/characters.db",
+    "table": "characters",
+    "idColumns": ["steam", "discord", "id"],
+    "firstNameColumn": "first_name",
+    "lastNameColumn": "last_name",
+    "houseColumn": "house",
+    "yearColumn": "year",
+    "resultIdColumn": "id"
+  }
+}
+```
+
+JSON sources work the same way: `"sourceType": "json_file"` with `path`
++ `idField`/`firstNameField`/`lastNameField` (or `fullNameField`),
+`houseField`, `yearField`; or `"json_dir"` for one JSON file per
+character. (`"resource_export"` is unsupported in this ArcaneMP build —
+no verified cross-resource export call pattern exists — use sqlite/JSON.)
+
+Start order is not critical: detection is repeated per action, a sync
+runs at resource start, and the academy provider's
+`academy:player:entered` / `academy:character:created` /
 `academy:character:edited` / `academy:alt:switch` /
 `academy:sorting:finalize` events refresh mirrors live. Having the
 provider resource installed before discipline start is still recommended
-so the boot-time sync mirrors everyone immediately. If a forced provider
-is not installed, discipline logs a warning and creates no characters at
-all until the provider appears (switch to `standalone` to opt out).
-Optional `characterProviderDataDir` overrides the provider data
-directory (absolute, or relative to this resource's root).
+so the boot-time sync mirrors everyone immediately. With no provider at
+all, discipline simply uses fallback/standalone identities — it always
+links the player.
 
 ## Database
 

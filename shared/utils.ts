@@ -130,6 +130,8 @@ export function getDefaultConfig(): Config {
     serverAdmins: [],
     serverAdminGroups: [],
     characterProvider: 'auto',
+    characterProviderConfig: null,
+    characterProviderIdentifiers: null,
     broadcast: {
       enabled: true
     },

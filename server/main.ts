@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'fs';
 import { initializeDatabase, closeDatabase } from './database';
 import { initializeConfigManager, getConfigManager } from './config';
 import { CharacterService, CaseService, WitnessService, AuditService, PermissionService, AdminService } from './services';
-import { resolveCharacterProvider, sanitizeExternalId, ResolvedCharacterProvider } from './services/characterProvider';
+import { resolveCharacterProvider, collectPlayerIdentities, sanitizeExternalId, ResolvedCharacterProvider } from './services/characterProvider';
 import { DISCIPLINE_CONSTANTS } from '../shared/constants';
 import { Character, Case, WitnessStatement, ApiResponse, AuditLog } from '../shared/types';
 import { generateId, now, createSuccessResponse, createErrorResponse, hasPermission as hasPerm, collectCaseParticipants, selectBroadcastRecipients, isServerAdminOrOwner as isServerAdminOrOwnerFromConfig } from '../shared/utils';
@@ -84,13 +84,13 @@ async function initialize(): Promise<void> {
     // and lazy linking keep rows fresh even if the provider starts later.
     try {
       const resolved = resolveCharacterProvider(config);
-      if (resolved.mode === 'external' && resolved.provider) {
+      if (resolved.providers.length) {
         const mirrored = characterService.syncExternalCharacters(500, true);
-        console.log(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] External character provider active: ${resolved.provider.name} (characterProvider=${resolved.requested}); mirrored ${mirrored} characters`);
+        console.log(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] External character provider active: ${resolved.providers.map(p => p.name).join(' + ')} (characterProvider=${resolved.requested}); mirrored ${mirrored} characters`);
       } else if (resolved.mode === 'external-unavailable') {
-        console.warn(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] characterProvider='${resolved.requested}' is configured but its data directory was not found; external characters are unavailable and no placeholder characters will be created`);
+        console.warn(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] characterProvider='${resolved.requested}' is configured but no usable external source was found; players link via fallback identities until a provider resolves`);
       } else {
-        console.log(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Standalone character mode (characterProvider=${resolved.requested}, no external provider detected)`);
+        console.log(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Standalone/fallback character mode (characterProvider=${resolved.requested}, no external provider detected)`);
       }
     } catch (providerError) {
       console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] External character provider init failed:`, providerError);
@@ -231,72 +231,67 @@ function setPlayerExpandos(player: Player, character: Character): void {
   player.disciplineIsAdmin = (player.disciplineRoles || []).includes('administrator') || isServerAdminOrOwner(player);
 }
 
+const fallbackLinkWarned = new Set<string>();
+
 function linkPlayerCharacter(player: Player): Character | null {
   if (!isInitialized) return null;
   try {
-    const serverId = player.serverId || player.id;
+    const identities = collectPlayerIdentities(player);
+    const serverId = identities.serverId || identities.id || null;
+    const accountId = identities.accountId || null;
     const resolved = resolvedProvider();
 
-    if (resolved.mode === 'external' && resolved.provider) {
-      const ext = resolved.provider.readForNickname(player.nickname);
-      if (ext) {
-        const character = characterService.mirrorExternal(ext, {
-          playerServerId: serverId,
-          accountId: player.accountId || null
-        });
-        if (character) {
-          setPlayerExpandos(player, character);
-          return character;
-        }
-        return null;
+    // 1) External provider chain: first adapter that knows this player.
+    for (const provider of resolved.providers) {
+      let ext: ReturnType<typeof provider.resolveForPlayer> = null;
+      try {
+        ext = provider.resolveForPlayer(identities);
+      } catch (_) {
+        ext = null;
       }
-      // Provider character not created yet (still in creator/selection):
-      // keep an already-mirrored row if there is one, otherwise wait for
-      // the lazy retry instead of creating a "Student" placeholder.
-      const existing = characterService.findByServerId(serverId);
-      if (existing && existing.externalId) {
-        setPlayerExpandos(player, existing);
-        return existing;
-      }
-      return null;
-    }
-
-    if (resolved.mode === 'external-unavailable') {
-      // Provider explicitly configured but not installed: never invent
-      // placeholder characters; an existing mirrored row still works.
-      const existing = characterService.findByServerId(serverId);
-      if (existing && existing.externalId) {
-        setPlayerExpandos(player, existing);
-        return existing;
-      }
-      return null;
-    }
-
-    // Standalone mode (characterProvider 'standalone', or 'auto' with no
-    // provider resource present): original behaviour.
-    let character = characterService.findByServerId(serverId);
-
-    if (!character) {
-      character = characterService.register({
-        serverId,
-        accountId: player.accountId || null,
-        firstName: player.nickname || 'Unknown',
-        lastName: 'Student',
-        house: null,
-        year: null,
-        bloodStatus: null,
-        wandWood: null,
-        wandCore: null,
-        wandLength: null,
-        patronus: null,
-        bio: null,
-        avatarUrl: null,
-        isActive: true
+      if (!ext) continue;
+      const character = characterService.mirrorExternal(ext, {
+        playerServerId: serverId,
+        accountId,
+        legacyNickname: identities.nickname || null
       });
+      if (character) {
+        setPlayerExpandos(player, character);
+        return character;
+      }
     }
 
-    setPlayerExpandos(player, character);
-    return character;
+    // 2) Existing linked row (standalone row, earlier fallback, or an
+    //    already-mirrored external row) — reuse, never duplicate.
+    const existing = (serverId ? characterService.findByServerId(serverId) : null) ||
+      (accountId ? (characterService.findByAccountId(accountId)[0] ?? null) : null);
+    if (existing) {
+      setPlayerExpandos(player, existing);
+      return existing;
+    }
+
+    // 3) Universal fallback: build/find a local row from the player's own
+    //    identifiers. Linking must not fail (or retry-spam) just because
+    //    an external provider is missing/incomplete; a later external
+    //    mirror upgrades this row in place.
+    const fallback = characterService.ensureFallbackCharacter({
+      serverId,
+      accountId,
+      nickname: identities.nickname || identities.name || null,
+      displayName: identities.displayName || identities.nickname || identities.name || null
+    });
+    if (fallback) {
+      const warnKey = identities.nickname || serverId || 'player';
+      if (resolved.mode === 'external' || resolved.mode === 'external-unavailable') {
+        if (!fallbackLinkWarned.has(warnKey)) {
+          fallbackLinkWarned.add(warnKey);
+          console.log(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] No external character found for ${warnKey}; linked fallback identity "${fallback.firstName} ${fallback.lastName}" (will upgrade when a provider matches)`);
+        }
+      }
+      setPlayerExpandos(player, fallback);
+      return fallback;
+    }
+    return null;
   } catch (error) {
     console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] linkPlayerCharacter failed for ${player.nickname}:`, error);
     return null;
@@ -310,15 +305,24 @@ function linkPlayerCharacter(player: Player): Character | null {
  */
 function refreshCharacterFromProvider(player: Player, character: Character): Character {
   try {
+    const identities = collectPlayerIdentities(player);
     const resolved = resolvedProvider();
-    if (resolved.mode !== 'external' || !resolved.provider) return character;
-    const ext = resolved.provider.readForNickname(player.nickname);
-    if (!ext) return character;
-    const fresh = characterService.mirrorExternal(ext, {
-      playerServerId: player.serverId || player.id,
-      accountId: player.accountId || null
-    });
-    return fresh || character;
+    for (const provider of resolved.providers) {
+      let ext: ReturnType<typeof provider.resolveForPlayer> = null;
+      try {
+        ext = provider.resolveForPlayer(identities);
+      } catch (_) {
+        ext = null;
+      }
+      if (!ext) continue;
+      const fresh = characterService.mirrorExternal(ext, {
+        playerServerId: identities.serverId || identities.id || null,
+        accountId: identities.accountId || null,
+        legacyNickname: identities.nickname || null
+      });
+      if (fresh) return fresh;
+    }
+    return character;
   } catch (_) {
     return character;
   }
@@ -331,9 +335,16 @@ function onExternalProviderEvent(nick: unknown): void {
   try {
     if (!isInitialized) return;
     const resolved = resolvedProvider();
-    if (resolved.mode !== 'external' || !resolved.provider) return;
-    const ext = resolved.provider.readForNickname(nick);
-    if (ext) characterService.mirrorExternal(ext);
+    const identities: Record<string, string> = { nickname: String(nick ?? '') };
+    for (const provider of resolved.providers) {
+      let ext: ReturnType<typeof provider.resolveForPlayer> = null;
+      try {
+        ext = provider.resolveForPlayer(identities);
+      } catch (_) {
+        ext = null;
+      }
+      if (ext) characterService.mirrorExternal(ext, { legacyNickname: String(nick ?? '') || null });
+    }
   } catch (error) {
     console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] External provider event handling failed:`, error);
   }

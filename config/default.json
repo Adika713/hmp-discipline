@@ -14,6 +14,9 @@
   "serverAdmins": [],
   "serverAdminGroups": [],
   "characterProvider": "auto",
+  "characterProviderDataDir": "",
+  "characterProviderConfig": null,
+  "characterProviderIdentifiers": null,
   "ui": {
     "enabled": true,
     "defaultPage": "dashboard",

@@ -75,13 +75,20 @@ export interface Config {
   serverAdminGroups?: string[];
   /**
    * External character provider: 'auto' (default; academy_characters, then
-   * hmp_characters, then standalone), 'standalone', 'hmp_characters', or
-   * 'academy_characters'. When an external provider is active, character
-   * identity is mirrored from it and no placeholder characters are created.
+   * hmp_characters, then the generic configured provider, then standalone),
+   * 'standalone', 'hmp_characters', 'academy_characters', or 'generic'.
+   * When an external provider is active, character identity is mirrored
+   * from it; when nothing external resolves, linking falls back to a
+   * local identity row built from the player's own identifiers instead
+   * of failing.
    */
-  characterProvider?: 'auto' | 'standalone' | 'hmp_characters' | 'academy_characters';
+  characterProvider?: 'auto' | 'standalone' | 'hmp_characters' | 'academy_characters' | 'generic';
   /** Optional override for the provider data directory (absolute, or relative to the resource root). */
   characterProviderDataDir?: string;
+  /** Generic provider source (custom SQLite/JSON character script) — see GenericCharacterProviderConfig. */
+  characterProviderConfig?: GenericCharacterProviderConfig | null;
+  /** Identity keys to try, in order, when matching external characters (e.g. ["steamId","discordId","nickname"]). */
+  characterProviderIdentifiers?: string[] | null;
   broadcast?: BroadcastConfig;
   integrations: IntegrationConfig;
   adminBootstrapSecret: string;
@@ -90,6 +97,39 @@ export interface Config {
 
 export interface BroadcastConfig {
   enabled: boolean;
+}
+
+/**
+ * Generic external character source so ANY custom character script can be
+ * plugged in via config only (read-only access; discipline never writes to
+ * the external source). Paths are absolute or relative to this resource's
+ * root. `resource_export` is currently unsupported in this ArcaneMP build
+ * (no verified cross-resource call pattern); use sqlite/json sources.
+ */
+export interface GenericCharacterProviderConfig {
+  sourceType: 'sqlite' | 'json_file' | 'json_dir' | 'resource_export' | 'none';
+  // sqlite source
+  dbPath?: string;
+  table?: string;
+  idColumns?: string[];
+  firstNameColumn?: string;
+  lastNameColumn?: string;
+  fullNameColumn?: string;
+  houseColumn?: string;
+  yearColumn?: string;
+  resultIdColumn?: string;
+  // json_file / json_dir source
+  path?: string;
+  idField?: string;
+  firstNameField?: string;
+  lastNameField?: string;
+  fullNameField?: string;
+  houseField?: string;
+  yearField?: string;
+  resultIdField?: string;
+  // resource_export source (unsupported in this build; reserved)
+  resourceName?: string;
+  exportName?: string;
 }
 
 export interface Character {

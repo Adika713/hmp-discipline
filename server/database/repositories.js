@@ -44,6 +44,85 @@ class CharacterRepository {
         const row = db.prepare('SELECT * FROM characters WHERE external_id = ? ORDER BY created_at ASC LIMIT 1').get(externalId);
         return row ? this.mapRow(row) : null;
     }
+    /** Legacy auto-created placeholder rows (no external identity yet), preferring "<nickname> Student" rows. */
+    findLegacyPlaceholder(firstName) {
+        const db = this.db.getConnection();
+        const row = db.prepare(`
+      SELECT * FROM characters
+      WHERE LOWER(first_name) = LOWER(?) AND external_id IS NULL
+      ORDER BY CASE WHEN last_name = 'Student' THEN 0 ELSE 1 END, created_at ASC
+      LIMIT 1
+    `).get(firstName);
+        return row ? this.mapRow(row) : null;
+    }
+    /**
+     * Consolidate two discipline rows for the same person into keepId:
+     * every FK reference, role assignment, and permission grant pointing at
+     * dropId is moved to keepId (deduplicated), then the drop row is deleted.
+     * Used to heal split rows (legacy server-linked row vs provider-mirrored
+     * row) created before idempotent mirroring existed.
+     */
+    mergeCharacters(keepId, dropId) {
+        if (!keepId || !dropId || keepId === dropId)
+            return false;
+        const db = this.db.getConnection();
+        if (!this.findById(keepId) || !this.findById(dropId))
+            return false;
+        const fkColumns = [
+            ['cases', 'reported_by'],
+            ['cases', 'assigned_to'],
+            ['cases', 'subject_character_id'],
+            ['cases', 'closed_by'],
+            ['case_evidence', 'submitted_by'],
+            ['case_evidence', 'verified_by'],
+            ['witness_statements', 'witness_character_id'],
+            ['witness_statements', 'verified_by'],
+            ['witness_statements', 'disputed_by'],
+            ['witness_statements', 'retracted_by'],
+            ['admin_provisions', 'character_id'],
+            ['admin_provisions', 'used_by'],
+            ['characters', 'created_by']
+        ];
+        for (const [table, column] of fkColumns) {
+            try {
+                db.prepare(`UPDATE ${table} SET ${column} = ? WHERE ${column} = ?`).run(keepId, dropId);
+            }
+            catch (_) { }
+        }
+        try {
+            db.prepare(`
+        INSERT INTO character_roles (id, character_id, role_id, assigned_by, assigned_at, expires_at, reason)
+        SELECT 'merge-' || id, ?, role_id, assigned_by, assigned_at, expires_at, reason
+        FROM character_roles
+        WHERE character_id = ? AND role_id NOT IN (SELECT role_id FROM character_roles WHERE character_id = ?)
+      `).run(keepId, dropId, keepId);
+        }
+        catch (_) { }
+        try {
+            db.prepare(`
+        INSERT INTO character_permissions (id, character_id, permission_id, granted_by, granted_at, expires_at, reason)
+        SELECT 'merge-' || id, ?, permission_id, granted_by, granted_at, expires_at, reason
+        FROM character_permissions
+        WHERE character_id = ? AND permission_id NOT IN (SELECT permission_id FROM character_permissions WHERE character_id = ?)
+      `).run(keepId, dropId, keepId);
+        }
+        catch (_) { }
+        try {
+            db.prepare('DELETE FROM character_roles WHERE character_id = ?').run(dropId);
+        }
+        catch (_) { }
+        try {
+            db.prepare('DELETE FROM character_permissions WHERE character_id = ?').run(dropId);
+        }
+        catch (_) { }
+        try {
+            db.prepare('DELETE FROM characters WHERE id = ?').run(dropId);
+        }
+        catch (_) {
+            return false;
+        }
+        return !this.findById(dropId);
+    }
     findAll(activeOnly = true, limit = 100, offset = 0) {
         const db = this.db.getConnection();
         let query = 'SELECT * FROM characters';

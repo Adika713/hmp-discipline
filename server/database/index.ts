@@ -5,6 +5,17 @@ import { getDefaultConfig } from '../../shared/utils';
 
 let SQL: any = null;
 
+/** The already-loaded sql.js module (set during discipline DB init), or null before init. */
+export function getLoadedSqlJs(): any {
+  return SQL;
+}
+
+/** Ensure sql.js is loaded (used by the read-only generic character provider). */
+export async function ensureSqlJsLoaded(): Promise<any> {
+  await loadSqlJs();
+  return SQL;
+}
+
 async function loadSqlJs(): Promise<void> {
   if (!SQL) {
     try {

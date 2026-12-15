@@ -144,6 +144,8 @@ function getDefaultConfig() {
         serverAdmins: [],
         serverAdminGroups: [],
         characterProvider: 'auto',
+        characterProviderConfig: null,
+        characterProviderIdentifiers: null,
         broadcast: {
             enabled: true
         },

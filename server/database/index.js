@@ -1,6 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.DatabaseManager = void 0;
+exports.getLoadedSqlJs = getLoadedSqlJs;
+exports.ensureSqlJsLoaded = ensureSqlJsLoaded;
 exports.getDatabaseManager = getDatabaseManager;
 exports.initializeDatabase = initializeDatabase;
 exports.closeDatabase = closeDatabase;
@@ -8,6 +10,15 @@ const path_1 = require("path");
 const fs_1 = require("fs");
 const utils_1 = require("../../shared/utils");
 let SQL = null;
+/** The already-loaded sql.js module (set during discipline DB init), or null before init. */
+function getLoadedSqlJs() {
+    return SQL;
+}
+/** Ensure sql.js is loaded (used by the read-only generic character provider). */
+async function ensureSqlJsLoaded() {
+    await loadSqlJs();
+    return SQL;
+}
 async function loadSqlJs() {
     if (!SQL) {
         try {

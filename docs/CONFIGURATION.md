@@ -207,19 +207,26 @@ All events send a JSON payload with:
 }
 ```
 
-## External Character Provider
+## Universal Character Provider
 
-Character identity can be mirrored from an external character resource
-instead of discipline-local rows. This replaces the old
+Character identity can be mirrored from an external character system —
+the built-in academy/hmp adapters, an auto-discovered `*character*`
+resource, or **any custom character script** via the generic
+config-driven provider. This replaces the old
 `integrations.externalCharacter` export-based placeholder (that key is
-now unused).
+now unused). If nothing external resolves, linking falls back to a
+local identity row built from the player's own identifiers — linking
+never fails and the UI badge never gets stuck on the localized
+“unknown” just because a provider is missing.
 
 ### Configuration
 
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
-| `characterProvider` | string | `auto` | `auto`, `standalone`, `hmp_characters`, or `academy_characters`. |
-| `characterProviderDataDir` | string | _(unset)_ | Optional override for the provider data directory: absolute path, or relative to this resource's root. |
+| `characterProvider` | string | `auto` | `auto`, `standalone`, `academy_characters`, `hmp_characters`, or `generic`. |
+| `characterProviderDataDir` | string | _(unset)_ | Optional override for a known adapter's data directory (absolute, or relative to this resource's root). |
+| `characterProviderConfig` | object/null | `null` | Generic provider source (see below). |
+| `characterProviderIdentifiers` | string[]/null | `null` | Identity keys to try first when matching, e.g. `["steamId","discordId","license","serverId","nickname"]`. Default order: steam → discord → license → account/user → server/id → nickname/name/displayName. |
 
 ```json
 {
@@ -227,49 +234,89 @@ now unused).
 }
 ```
 
-- **`auto`** — uses `academy_characters` when its data directory exists,
-  then `hmp_characters`, otherwise standalone discipline-local characters.
-- **`academy_characters`** — forces the sibling `academy-characters`
-  resource: one JSON file per account in `server/data/<sanitized-nickname>.json`
-  (`first`, `last`, `sorting.house` after the sorting ceremony, plus
-  `academy-menu/data/years.json` for the school year when present).
-- **`hmp_characters`** — forces a sibling `hmp_characters` resource using
-  the same JSON-per-account layout in its `server/data/` folder.
-- **`standalone`** — always discipline-local characters, auto-created on
-  first link (the original behaviour).
+- **`auto`** — tries, in order: `academy_characters` (sibling
+  `academy-characters/server/data/<nickname>.json`), `hmp_characters`
+  (same layout), any discovered sibling `*character*` resource with
+  parseable `server/data/*.json` characters, then the `generic`
+  provider if configured, then fallback identities.
+- **`academy_characters` / `hmp_characters`** — force that adapter.
+- **`generic`** — force the `characterProviderConfig` source below.
+- **`standalone`** — always discipline-local rows.
 
-### Mirroring semantics
+### Generic provider (any custom character script, config only)
 
-- Provider identity (first/last name, house, year) is authoritative and
-  is mirrored into the discipline `characters` table, keyed by
-  `(character_provider, external_id)` where `external_id` is the
-  sanitized account nickname.
-- When a provider is active, **no placeholder characters are created**
-  for players who have a provider character. A legacy placeholder row
-  already linked to the same player is upgraded in place (same
-  discipline id, so roles/grants/case history survive).
-- Players who have not finished creating their provider character are
-  not linked yet; linking retries lazily on the next UI action/open
-  (the header badge shows the localized “unknown” only until then).
-- Case subjects/assignees resolve by discipline id, by mirrored
-  external id (nickname), by name, and by provider-only names — the
-  provider match is mirrored first and its discipline id is stored,
-  never raw provider text.
-- If a forced provider (`academy_characters`/`hmp_characters`) is not
-  installed, discipline logs a warning at startup and creates no
-  characters until the provider appears. Use `standalone` (or `auto`)
-  to fall back to local rows.
+External sources are opened **read-only**; discipline only ever writes
+its own database. Paths are absolute or relative to this resource's
+root. Matching uses the harvested player identities
+(`serverId`, `id`, `accountId`, `userId`, `steamId`/`steam`/`steamHex`,
+`discordId`/`discord`, `license`, `identifier`, nickname/name/
+displayName, plus any `player.identifiers` entries such as
+`steam:...`/`discord:...`/`license:...`), in
+`characterProviderIdentifiers` order. The first adapter/identity that
+matches supplies first+last (or a split full name), house, and year.
+
+```json
+{
+  "characterProvider": "generic",
+  "characterProviderConfig": {
+    "sourceType": "sqlite",
+    "dbPath": "data/characters.db",
+    "table": "characters",
+    "idColumns": ["steam", "discord", "id"],
+    "firstNameColumn": "first_name",
+    "lastNameColumn": "last_name",
+    "houseColumn": "house",
+    "yearColumn": "year",
+    "resultIdColumn": "id"
+  },
+  "characterProviderIdentifiers": ["steamId", "discordId", "license", "serverId", "nickname"]
+}
+```
+
+| `sourceType` | Key fields |
+|--------------|------------|
+| `sqlite` | `dbPath`, `table`, `idColumns` (columns tried against every identity value), `firstNameColumn`/`lastNameColumn` or `fullNameColumn`, optional `houseColumn`, `yearColumn`, `resultIdColumn` (stable external id; defaults to the matched identity value). |
+| `json_file` | `path` to one JSON file: an array of records, an id-keyed map, or `{ "characters": [...] }`. `idField`, `firstNameField`/`lastNameField` or `fullNameField`, optional `houseField`, `yearField`, `resultIdField`. |
+| `json_dir` | `path` to a directory of per-character JSON files; same field mapping, matched by `idField` or filename stem. |
+| `resource_export` | **Unsupported in this build.** No verified cross-resource export-call pattern exists in the shipped resources/types (only provider-side `Exports.register` was found), so this reports unavailable instead of inventing an API. Use sqlite/json sources. |
+| `none` | No generic source. |
+
+Table/column names must match `[A-Za-z0-9_]+` (they are interpolated
+into the read-only SELECT; values are always bound parameters).
+
+### Mirroring, fallback & identity matching
+
+- Provider identity is authoritative and mirrored into the discipline
+  `characters` table keyed by `(character_provider, external_id)`.
+- Mirroring is an **idempotent upsert across all identity keys**:
+  external id → server id → account id → legacy placeholder name.
+  Repeated mirrors never duplicate rows and never surface unique
+  constraint errors; if split rows exist for one person (e.g. a legacy
+  “Student” row plus a boot-synced mirrored row), they are consolidated
+  into the player-linked row — case/witness FKs, roles, and permission
+  grants move over and the surviving id/history is preserved. A
+  one-time warning is logged per affected character instead of errors
+  on every retry.
+- **Fallback:** when no provider resolves the player (not created yet,
+  provider missing/incomplete), a local row is created once from the
+  player's identifiers (display name → first/last, else nickname →
+  “<nickname> Student”, else Unknown/Student) and reused thereafter.
+  Linking therefore always succeeds after initialization; when a
+  provider match appears later, the fallback row is upgraded in place.
+- Case subjects/assignees resolve by discipline id, external id,
+  mirrored/provider-only names (mirrored on demand — never raw text in
+  FK columns), with clean ambiguous/not-found errors.
 
 ### Start order & live updates
 
-Order-independent by design: provider detection runs per action, a full
-sync runs at resource start, and these provider events refresh the
-affected mirror immediately — `academy:player:entered`,
+Order-independent: detection runs per action, a full sync runs at
+resource start, and academy events (`academy:player:entered`,
 `academy:character:created`, `academy:character:edited`,
-`academy:alt:switch` (nickname argument), and
-`academy:sorting:finalize` (nickname, house). Installing/starting the
-provider resource before discipline is still recommended so the
-boot-time sync mirrors everyone right away.
+`academy:alt:switch`, `academy:sorting:finalize`) refresh mirrors
+immediately. Installing the provider before discipline start is still
+recommended so the boot sync mirrors everyone right away. A forced
+provider that is absent logs one warning; players still link via
+fallback identities.
 
 ## Admin Bootstrap Secret
 
