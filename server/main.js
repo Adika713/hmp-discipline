@@ -433,6 +433,18 @@ function handleUIAction(player, character, action) {
             }
             catch (error) {
                 console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] cases:list failed:`, error);
+                const msg = error instanceof Error ? error.message : (0, locales_1.t)('failed_list_cases', getLocale());
+                emitResponse(player, action.requestId, (0, utils_1.createErrorResponse)((0, locales_1.localizeMessage)(msg, getLocale())));
+            }
+            break;
+        }
+        case 'cases:statusCounts': {
+            try {
+                const counts = caseService.getStatusCounts();
+                emitResponse(player, action.requestId, (0, utils_1.createSuccessResponse)({ status: counts, counts }));
+            }
+            catch (error) {
+                console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] cases:statusCounts failed:`, error);
                 emitResponse(player, action.requestId, (0, utils_1.createErrorResponse)((0, locales_1.t)('internal_error', getLocale(), { message: error instanceof Error ? error.message : (0, locales_1.t)('failed_list_cases', getLocale()) })));
             }
             break;
@@ -576,6 +588,7 @@ function handleUIAction(player, character, action) {
                     year: character.year,
                     characterProvider: character.characterProvider || null,
                     externalId: character.externalId || null,
+                    version: constants_1.DISCIPLINE_CONSTANTS.VERSION,
                     isActive: character.isActive,
                     isAdmin,
                     isServerAdmin: serverAdmin,
@@ -604,6 +617,26 @@ function handleUIAction(player, character, action) {
             emitResponse(player, action.requestId, (0, utils_1.createSuccessResponse)(results));
             break;
         }
+        case 'characters:dossier': {
+            if (!checkPermission(player, 'discipline.character.read')) {
+                emitResponse(player, action.requestId, permDenied());
+                return;
+            }
+            try {
+                const targetId = String(action.payload.id || '');
+                const dossier = targetId ? characterService.getDossierStats(targetId) : null;
+                if (!dossier) {
+                    emitResponse(player, action.requestId, (0, utils_1.createErrorResponse)((0, locales_1.t)('character_not_found', getLocale())));
+                    return;
+                }
+                emitResponse(player, action.requestId, (0, utils_1.createSuccessResponse)(dossier));
+            }
+            catch (error) {
+                console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] characters:dossier failed:`, error);
+                emitResponse(player, action.requestId, (0, utils_1.createErrorResponse)((0, locales_1.t)('internal_error', getLocale(), { message: error instanceof Error ? error.message : (0, locales_1.t)('failed_load_character', getLocale()) })));
+            }
+            break;
+        }
         case 'audit:list': {
             if (!checkPermission(player, 'discipline.admin.audit_read')) {
                 emitResponse(player, action.requestId, permDenied());
@@ -615,6 +648,31 @@ function handleUIAction(player, character, action) {
             }
             catch (error) {
                 console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] audit:list failed:`, error);
+                emitResponse(player, action.requestId, (0, utils_1.createErrorResponse)((0, locales_1.t)('internal_error', getLocale(), { message: error instanceof Error ? error.message : (0, locales_1.t)('failed_load_audit', getLocale()) })));
+            }
+            break;
+        }
+        case 'audit:caseTimeline': {
+            try {
+                const caseId = String(action.payload.caseId || action.payload.id || '');
+                const caseData = caseId ? caseService.findById(caseId) : null;
+                if (!caseData) {
+                    emitResponse(player, action.requestId, (0, utils_1.createErrorResponse)((0, locales_1.t)('case_not_found', getLocale())));
+                    return;
+                }
+                const isParticipant = caseData.reportedBy === character.id ||
+                    caseData.assignedTo === character.id ||
+                    caseData.subjectCharacterId === character.id ||
+                    witnessService.findByCase(caseId).some(w => w.witnessCharacterId === character.id);
+                if (!isParticipant && !checkPermission(player, 'discipline.case.read')) {
+                    emitResponse(player, action.requestId, permDenied());
+                    return;
+                }
+                const timeline = auditService.getCaseTimeline(caseId);
+                emitResponse(player, action.requestId, (0, utils_1.createSuccessResponse)(timeline));
+            }
+            catch (error) {
+                console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] audit:caseTimeline failed:`, error);
                 emitResponse(player, action.requestId, (0, utils_1.createErrorResponse)((0, locales_1.t)('internal_error', getLocale(), { message: error instanceof Error ? error.message : (0, locales_1.t)('failed_load_audit', getLocale()) })));
             }
             break;

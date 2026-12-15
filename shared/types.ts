@@ -335,9 +335,43 @@ export interface CaseFilters {
   assignedTo?: string;
   subjectCharacterId?: string;
   priority?: number;
+  /** Exact severity (priority 1-5). */
+  severity?: number;
   fromDate?: number;
   toDate?: number;
   search?: string;
+  /** Free text: title/description/case number + resolved participant names. */
+  q?: string;
+  /** Internal: participant character ids resolved from q (filled by CaseService). */
+  participantIds?: string[];
+  /** Name-or-id participant filters (resolved by CaseService.list). */
+  subject?: string;
+  reporter?: string;
+  /** ISO date strings (converted by CaseService.list). */
+  dateFrom?: string;
+  dateTo?: string;
+  /** createdAt_desc | createdAt_asc | updatedAt_desc | severity_desc | status */
+  sort?: string;
+}
+
+export interface CharacterDossierStats {
+  totalCases: number;
+  openCases: number;
+  casesLast30Days: number;
+  lastCaseAt: number | null;
+  repeatOffender: boolean;
+  recentCases: Case[];
+}
+
+export interface CaseTimelineEntry {
+  id: string;
+  action: string;
+  family: string;
+  createdAt: number;
+  actorId: string | null;
+  actorName: string;
+  summaryKey: string;
+  summaryParams: Record<string, string>;
 }
 
 export interface AuditFilters {

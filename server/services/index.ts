@@ -2,7 +2,7 @@ import { CharacterRepository, RoleRepository, CharacterRoleRepository, Character
 import { CaseRepository, WitnessRepository, AuditRepository } from '../database/caseRepositories';
 import { ConfigManager, getConfigManager } from '../config';
 import { DatabaseManager, getDatabaseManager } from '../database';
-import { Character, Role, RoleAssignment, PermissionGrant, Case, WitnessStatement, AuditLog, PaginatedResponse, Permission, CaseFilters, AuditFilters, RoleInfo, PermissionInfo } from '../../shared/types';
+import { Character, Role, RoleAssignment, PermissionGrant, Case, WitnessStatement, AuditLog, PaginatedResponse, Permission, CaseFilters, AuditFilters, RoleInfo, PermissionInfo, CharacterDossierStats, CaseTimelineEntry } from '../../shared/types';
 import { generateId, now, hashSecret, verifySecret, createSuccessResponse, createErrorResponse, hasPermission, combinePermissions, getRolePermissions, validateCharacterInput } from '../../shared/utils';
 import { DISCIPLINE_CONSTANTS } from '../../shared/constants';
 import { ExternalCharacter, getProviderChain, sanitizeExternalId } from './characterProvider';
@@ -60,6 +60,33 @@ export class CharacterService {
 
   findByAccountId(accountId: string): Character[] {
     return this.characters.findByAccountId(accountId);
+  }
+
+  /**
+   * Repeat-offender dossier aggregates for one character, derived from
+   * cases where they are the subject. repeatOffender is true when
+   * casesLast30Days >= REPEAT_OFFENDER_MIN_30D (3) OR totalCases >=
+   * REPEAT_OFFENDER_MIN_TOTAL (5) — see DISCIPLINE_CONSTANTS.
+   */
+  getDossierStats(characterId: string): CharacterDossierStats | null {
+    const character = this.characters.findById(characterId);
+    if (!character) return null;
+    const cases = new CaseRepository(this.db);
+    const stats = cases.statsForSubject(
+      characterId,
+      DISCIPLINE_CONSTANTS.REPEAT_OFFENDER_WINDOW_DAYS,
+      DISCIPLINE_CONSTANTS.DOSSIER_RECENT_CASES
+    );
+    const subjectName = `${character.firstName} ${character.lastName}`.trim();
+    return {
+      totalCases: stats.totalCases,
+      openCases: stats.openCases,
+      casesLast30Days: stats.casesLast30Days,
+      lastCaseAt: stats.lastCaseAt,
+      repeatOffender: stats.casesLast30Days >= DISCIPLINE_CONSTANTS.REPEAT_OFFENDER_MIN_30D ||
+        stats.totalCases >= DISCIPLINE_CONSTANTS.REPEAT_OFFENDER_MIN_TOTAL,
+      recentCases: stats.recent.map(c => ({ ...c, subjectName: subjectName || undefined }))
+    };
   }
 
   findByExternal(provider: string, externalId: string): Character | null {
@@ -612,11 +639,90 @@ export class CaseService {
     return this.enrichCase(this.cases.findByCaseNumber(caseNumber));
   }
 
+  /**
+   * Case list with optional filters/sort (backward compatible — no
+   * parameters means the original behaviour). Name-based participant
+   * filters (subject/reporter/assignedTo as id or name) reuse
+   * resolveCharacterReference: ambiguous names throw a clean error,
+   * unknown names/endpoints simply match nothing (empty page).
+   */
   list(filters: CaseFilters = {}, page: number = 1, pageSize: number = 25): PaginatedResponse<Case> {
     const safePage = Math.max(1, parseInt(String(page), 10) || 1);
     const safePageSize = Math.max(1, parseInt(String(pageSize), 10) || 25);
-    const result = this.cases.findAll(filters, safePage, safePageSize);
+    const f: CaseFilters = { ...filters };
+
+    const resolveNameFilter = (value: string | undefined, kind: 'subject' | 'assignee'): string | null => {
+      if (!value || !String(value).trim()) return null;
+      try {
+        return this.resolveCharacterReference(String(value), kind).id;
+      } catch (error) {
+        if (error instanceof Error && /Multiple characters match/.test(error.message)) throw error;
+        return '__none__';
+      }
+    };
+    const applyNameFilter = (resolved: string | null, apply: (id: string) => void): boolean => {
+      if (resolved === null) return false;
+      if (resolved === '__none__') { f.status = '__none__'; return true; }
+      apply(resolved);
+      return false;
+    };
+
+    try {
+      if (applyNameFilter(resolveNameFilter(f.subject, 'subject'), id => { f.subjectCharacterId = id; })) { /* empty */ }
+      else if (f.subject) delete f.subject;
+      if (f.status !== '__none__' && applyNameFilter(resolveNameFilter(f.reporter, 'subject'), id => { f.reportedBy = id; })) { /* empty */ }
+      else if (f.reporter) delete f.reporter;
+      if (f.status !== '__none__' && f.assignedTo && applyNameFilter(resolveNameFilter(f.assignedTo, 'assignee'), id => { f.assignedTo = id; })) { /* empty */ }
+    } catch (error) {
+      throw error;
+    }
+
+    if (f.dateFrom) {
+      const ms = Date.parse(String(f.dateFrom));
+      if (Number.isFinite(ms)) f.fromDate = ms;
+      delete f.dateFrom;
+    }
+    if (f.dateTo) {
+      const raw = String(f.dateTo);
+      const ms = Date.parse(raw);
+      if (Number.isFinite(ms)) f.toDate = ms + (/^\d{4}-\d{2}-\d{2}$/.test(raw) ? 86399999 : 0);
+      delete f.dateTo;
+    }
+    if (f.severity !== undefined) {
+      const sev = parseInt(String(f.severity), 10);
+      if (Number.isInteger(sev) && sev >= 1 && sev <= 5) f.severity = sev;
+      else delete f.severity;
+    }
+    if (f.status && f.status !== '__none__' &&
+      !Object.values(DISCIPLINE_CONSTANTS.CASE_STATUS).includes(f.status as any)) {
+      delete f.status;
+    }
+    const validSorts = ['createdAt_desc', 'createdAt_asc', 'updatedAt_desc', 'severity_desc', 'status'];
+    if (f.sort && !validSorts.includes(String(f.sort))) delete f.sort;
+
+    const q = typeof f.q === 'string' ? f.q.trim() : '';
+    if (q) {
+      f.search = q;
+      try {
+        // Search the full string and each token (single-column LIKE cannot
+        // match "First Last"), then union the participant ids.
+        const svc = new CharacterService(this.db);
+        const idSet = new Set<string>();
+        const terms = [q, ...q.split(/\s+/).filter(Boolean)];
+        for (const term of terms) {
+          for (const c of svc.search(term, 100)) idSet.add(c.id);
+        }
+        const ids = Array.from(idSet);
+        if (ids.length) f.participantIds = ids;
+      } catch (_) {}
+    }
+
+    const result = this.cases.findAll(f, safePage, safePageSize);
     return { ...result, data: result.data.map(c => this.enrichCase(c) as Case) };
+  }
+
+  getStatusCounts(): Record<string, number> {
+    return this.cases.countByStatus();
   }
 
   update(id: string, updates: Partial<Case>, actorId: string, actorName: string): Case | null {
@@ -855,9 +961,11 @@ export class WitnessService {
 export class AuditService {
   private audit: AuditRepository;
   private config: ConfigManager;
+  private dbManager: DatabaseManager;
 
   constructor(db?: DatabaseManager) {
     const dbManager = db || getDatabaseManager();
+    this.dbManager = dbManager;
     this.audit = new AuditRepository(dbManager);
     this.config = getConfigManager(dbManager);
   }
@@ -868,6 +976,74 @@ export class AuditService {
 
   findAll(filters: AuditFilters = {}, page: number = 1, pageSize: number = 50): PaginatedResponse<AuditLog> {
     return this.audit.findAll(filters, page, pageSize);
+  }
+
+  /**
+   * Chronological case timeline derived from the existing audit trail
+   * (storage unchanged). Each entry is enriched with a summary key +
+   * params for UI localization and a display family for icon/color.
+   * The UI falls back to the raw action string when summaryKey is empty.
+   */
+  getCaseTimeline(caseId: string): CaseTimelineEntry[] {
+    const characters = new CharacterRepository(this.dbManager);
+    const nameOf = (id: unknown): string => {
+      if (!id) return '';
+      const c = characters.findById(String(id));
+      return c ? `${c.firstName} ${c.lastName}`.trim() : '';
+    };
+    const entries = this.audit.findCaseTimeline(caseId, DISCIPLINE_CONSTANTS.TIMELINE_MAX_ENTRIES);
+    return entries.map(entry => {
+      const details: any = entry.details || {};
+      let family = 'update';
+      let summaryKey = '';
+      const summaryParams: Record<string, string> = {};
+      switch (entry.action) {
+        case 'case_created':
+          family = 'create'; summaryKey = 'tl_case_created'; break;
+        case 'case_updated':
+          if (details.changes && details.changes.status) {
+            family = 'status'; summaryKey = 'tl_status_changed';
+            summaryParams.status = String(details.changes.status);
+          } else {
+            family = 'update'; summaryKey = 'tl_case_updated';
+          }
+          break;
+        case 'case_assigned':
+          family = 'update'; summaryKey = 'tl_case_assigned';
+          summaryParams.name = nameOf(details.assignedTo) || String(details.assignedTo ?? '—');
+          break;
+        case 'case_closed':
+          family = 'close'; summaryKey = 'tl_case_closed'; break;
+        case 'case_deleted':
+          family = 'close'; summaryKey = 'tl_case_deleted'; break;
+        case 'witness_added':
+          family = 'witness'; summaryKey = 'tl_witness_added';
+          summaryParams.name = nameOf(details.witnessCharacterId) || entry.actorName || '';
+          break;
+        case 'witness_updated':
+          family = 'witness';
+          summaryKey = details.action === 'verified' ? 'tl_witness_verified'
+            : details.action === 'disputed' ? 'tl_witness_disputed'
+            : details.action === 'retracted' ? 'tl_witness_retracted'
+            : 'tl_witness_updated';
+          break;
+        case 'witness_deleted':
+          family = 'witness'; summaryKey = 'tl_witness_deleted'; break;
+        default:
+          family = 'update'; summaryKey = '';
+      }
+      const actorName = (entry.actorId ? nameOf(entry.actorId) : '') || entry.actorName || '';
+      return {
+        id: entry.id,
+        action: entry.action,
+        family,
+        createdAt: entry.createdAt,
+        actorId: entry.actorId || null,
+        actorName,
+        summaryKey,
+        summaryParams
+      };
+    });
   }
 
   cleanup(): number {

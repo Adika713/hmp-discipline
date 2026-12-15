@@ -1,5 +1,14 @@
 export const DISCIPLINE_CONSTANTS = {
   RESOURCE_NAME: 'hmp-hogwarts-discipline',
+  VERSION: '1.1.0',
+
+  // Repeat-offender dossier thresholds (derived from case data, no storage):
+  // flagged when casesLast30Days >= REPEAT_OFFENDER_MIN_30D OR totalCases >= REPEAT_OFFENDER_MIN_TOTAL.
+  REPEAT_OFFENDER_MIN_30D: 3,
+  REPEAT_OFFENDER_MIN_TOTAL: 5,
+  REPEAT_OFFENDER_WINDOW_DAYS: 30,
+  DOSSIER_RECENT_CASES: 3,
+  TIMELINE_MAX_ENTRIES: 200,
   
   EVENTS: {
     // Server -> Client

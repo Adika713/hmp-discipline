@@ -8,6 +8,11 @@ A completely standalone ArcaneMP resource for managing disciplinary cases, witne
 - **Internal Identity System** - Character registration, profiles, and account linking
 - **Complete RBAC** - Role-based access control with 5 default roles (Student, Prefect, Professor, Headmaster, Administrator)
 - **Case Management** - Create, assign, track, and close disciplinary cases with evidence
+- **Advanced Case Filters** - Free-text/participant search, exact severity, status/type/assignee, date range, and whitelist sorting
+- **Dashboard Insights** - Pending decisions (open + under review, oldest first), recently updated cases, and per-status counts
+- **Case Timeline** - Chronological history derived from the audit trail (creation, status changes, assignment, witnesses, closure)
+- **Repeat-Offender Dossier** - Per-character case aggregates with a repeat-offender flag (≥3 cases in 30 days or ≥5 total)
+- **Settings Panel** - Client-side language (HU/EN, persisted per client) and broadcast-toast preferences, own-character shortcut, version/admin badge
 - **Witness Statements** - Submit, verify, dispute, and manage witness testimonies
 - **Audit Logging** - Comprehensive audit trail for all system actions
 - **Admin Provisioning** - Secure one-time secret for initial administrator setup

@@ -133,16 +133,41 @@ These are primarily for reference; actual server binding is controlled by Arcane
 
 ### Available Pages
 
-- `dashboard` - Overview with stats and recent cases
-- `cases` - Case list with filters and pagination
-- `case_detail` - Full case view with evidence/witnesses
+- `dashboard` - Overview with stats, pending decisions, per-status counts, and recently updated cases
+- `cases` - Case list with advanced filters (search, severity, status, type, assignee, dates, sort) and pagination
+- `case_detail` - Full case view with evidence, witnesses, and timeline
 - `case_create` - New case form
 - `case_edit` - Edit existing case
-- `witnesses` - Witness statements for selected case
+- `witnesses` - Witness statements for selected case (case selector is searchable)
 - `witness_create` - Submit witness statement
-- `characters` - Character search and profiles
+- `characters` - Character search and profiles (with repeat-offender dossier)
 - `character_detail` - Full character profile
 - `audit_log` - Audit log viewer
+
+### Client-Side Preferences (Settings Panel)
+
+The header hamburger opens a settings panel. These preferences are stored
+per client in `localStorage` only — no server config involved:
+
+| Preference | Storage key | Default | Description |
+|-----|------|---------|-------------|
+| Language | `discipline.locale` | server `locale` | `hu` or `en`; overrides the server locale for this client only |
+| Notifications | `discipline.notifications` | on (`1`) | When off, broadcast toasts (case created/updated/assigned, witness added, server notifications) are suppressed; direct UI feedback still shows |
+
+The panel also shows the signed-in character (opens its profile), the
+resource version (from `characters:me`), and an admin badge when applicable.
+
+### Repeat-Offender Thresholds
+
+Derived from case data, no extra storage (see `shared/constants.ts`):
+
+| Constant | Value | Meaning |
+|-----|------|---------|
+| `REPEAT_OFFENDER_MIN_30D` | `3` | Flag when the subject has ≥3 cases in the last 30 days |
+| `REPEAT_OFFENDER_MIN_TOTAL` | `5` | …or ≥5 cases in total |
+| `REPEAT_OFFENDER_WINDOW_DAYS` | `30` | Rolling window for the recent-cases count |
+| `DOSSIER_RECENT_CASES` | `3` | Recent cases shown in the dossier |
+| `TIMELINE_MAX_ENTRIES` | `200` | Cap on case-timeline entries |
 
 ## Discord Integration
 

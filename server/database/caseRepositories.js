@@ -84,6 +84,26 @@ class CaseRepository {
             query += ' AND priority >= ?';
             params.push(filters.priority);
         }
+        if (filters.severity) {
+            query += ' AND priority = ?';
+            params.push(filters.severity);
+        }
+        let searchConsumedByParticipants = false;
+        if (filters.participantIds && filters.participantIds.length) {
+            const placeholders = filters.participantIds.map(() => '?').join(', ');
+            const participantClause = `(reported_by IN (${placeholders}) OR subject_character_id IN (${placeholders}) OR assigned_to IN (${placeholders}))`;
+            if (filters.search) {
+                // q semantics: title/description/number match OR participant match.
+                const term = `%${filters.search}%`;
+                query += ` AND ((title LIKE ? OR description LIKE ? OR case_number LIKE ?) OR ${participantClause})`;
+                params.push(term, term, term, ...filters.participantIds, ...filters.participantIds, ...filters.participantIds);
+                searchConsumedByParticipants = true;
+            }
+            else {
+                query += ` AND ${participantClause}`;
+                params.push(...filters.participantIds, ...filters.participantIds, ...filters.participantIds);
+            }
+        }
         if (filters.fromDate) {
             query += ' AND created_at >= ?';
             params.push(filters.fromDate);
@@ -92,12 +112,20 @@ class CaseRepository {
             query += ' AND created_at <= ?';
             params.push(filters.toDate);
         }
-        if (filters.search) {
+        if (filters.search && !searchConsumedByParticipants) {
             query += ' AND (title LIKE ? OR description LIKE ? OR case_number LIKE ?)';
             const term = `%${filters.search}%`;
             params.push(term, term, term);
         }
-        query += ' ORDER BY priority DESC, created_at DESC';
+        // Fixed whitelist only — no user input is interpolated into ORDER BY.
+        const sortOrders = {
+            createdAt_desc: 'created_at DESC',
+            createdAt_asc: 'created_at ASC',
+            updatedAt_desc: 'updated_at DESC',
+            severity_desc: 'priority DESC, created_at DESC',
+            status: 'status ASC, created_at DESC'
+        };
+        query += ` ORDER BY ${sortOrders[String(filters.sort ?? '')] || 'priority DESC, created_at DESC'}`;
         const countQuery = query.replace('SELECT *', 'SELECT COUNT(*) as count');
         const total = db.prepare(countQuery).get(...params)?.count || 0;
         query += ' LIMIT ? OFFSET ?';
@@ -109,6 +137,48 @@ class CaseRepository {
             return c;
         });
         return (0, utils_1.paginate)(cases, page, pageSize);
+    }
+    /** Counts per status (all known statuses present, zero-filled). */
+    countByStatus() {
+        const db = this.db.getConnection();
+        const counts = {};
+        for (const status of Object.values(constants_1.DISCIPLINE_CONSTANTS.CASE_STATUS))
+            counts[status] = 0;
+        try {
+            const rows = db.prepare('SELECT status, COUNT(*) as count FROM cases GROUP BY status').all();
+            for (const row of rows)
+                counts[String(row.status)] = Number(row.count || 0);
+        }
+        catch (_) { }
+        return counts;
+    }
+    /** Repeat-offender dossier aggregates for one subject character (derived, no extra storage). */
+    statsForSubject(characterId, windowDays, recentLimit) {
+        const db = this.db.getConnection();
+        const since = (0, utils_1.now)() - windowDays * 24 * 60 * 60 * 1000;
+        const agg = db.prepare(`
+      SELECT COUNT(*) as total,
+        SUM(CASE WHEN status NOT IN (?, ?) THEN 1 ELSE 0 END) as open_cases
+      FROM cases WHERE subject_character_id = ?
+    `).get(constants_1.DISCIPLINE_CONSTANTS.CASE_STATUS.CLOSED, constants_1.DISCIPLINE_CONSTANTS.CASE_STATUS.ARCHIVED, characterId);
+        const last30 = db.prepare('SELECT COUNT(*) as count FROM cases WHERE subject_character_id = ? AND created_at >= ?')
+            .get(characterId, since);
+        const last = db.prepare('SELECT MAX(created_at) as last_at FROM cases WHERE subject_character_id = ?')
+            .get(characterId);
+        const rows = db.prepare('SELECT * FROM cases WHERE subject_character_id = ? ORDER BY created_at DESC LIMIT ?')
+            .all(characterId, recentLimit);
+        const recent = rows.map(row => {
+            const c = this.mapRow(row);
+            c.evidence = [];
+            return c;
+        });
+        return {
+            totalCases: Number(agg?.total || 0),
+            openCases: Number(agg?.open_cases || 0),
+            casesLast30Days: Number(last30?.count || 0),
+            lastCaseAt: last?.last_at != null ? Number(last.last_at) : null,
+            recent
+        };
     }
     update(id, updates) {
         const db = this.db.getConnection();
@@ -357,6 +427,21 @@ class AuditRepository {
         const rows = db.prepare(query).all(...params);
         const logs = rows.map(row => this.mapRow(row));
         return (0, utils_1.paginate)(logs, page, pageSize);
+    }
+    /**
+     * All audit entries belonging to one case, oldest first: direct case
+     * entries plus witness entries whose details reference the case.
+     */
+    findCaseTimeline(caseId, limit = 200) {
+        const db = this.db.getConnection();
+        const rows = db.prepare(`
+      SELECT * FROM audit_log
+      WHERE (target_type = 'case' AND target_id = ?)
+         OR (target_type = 'witness' AND details LIKE ?)
+      ORDER BY created_at ASC, rowid ASC
+      LIMIT ?
+    `).all(caseId, `%"caseId":"${caseId}"%`, limit);
+        return rows.map(row => this.mapRow(row));
     }
     cleanup(olderThanDays) {
         const db = this.db.getConnection();

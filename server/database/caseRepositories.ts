@@ -1,5 +1,6 @@
 import { DatabaseManager, getDatabaseManager } from '../database';
-import { Case, Evidence, WitnessStatement, AuditLog, PaginatedResponse } from '../../shared/types';
+import { Case, Evidence, WitnessStatement, AuditLog, PaginatedResponse, CaseFilters, AuditFilters } from '../../shared/types';
+export type { CaseFilters, AuditFilters } from '../../shared/types';
 import { generateId, now, paginate, validateCaseInput, validateWitnessInput } from '../../shared/utils';
 import { DISCIPLINE_CONSTANTS } from '../../shared/constants';
 
@@ -114,6 +115,25 @@ export class CaseRepository {
       query += ' AND priority >= ?';
       params.push(filters.priority);
     }
+    if (filters.severity) {
+      query += ' AND priority = ?';
+      params.push(filters.severity);
+    }
+    let searchConsumedByParticipants = false;
+    if (filters.participantIds && filters.participantIds.length) {
+      const placeholders = filters.participantIds.map(() => '?').join(', ');
+      const participantClause = `(reported_by IN (${placeholders}) OR subject_character_id IN (${placeholders}) OR assigned_to IN (${placeholders}))`;
+      if (filters.search) {
+        // q semantics: title/description/number match OR participant match.
+        const term = `%${filters.search}%`;
+        query += ` AND ((title LIKE ? OR description LIKE ? OR case_number LIKE ?) OR ${participantClause})`;
+        params.push(term, term, term, ...filters.participantIds, ...filters.participantIds, ...filters.participantIds);
+        searchConsumedByParticipants = true;
+      } else {
+        query += ` AND ${participantClause}`;
+        params.push(...filters.participantIds, ...filters.participantIds, ...filters.participantIds);
+      }
+    }
     if (filters.fromDate) {
       query += ' AND created_at >= ?';
       params.push(filters.fromDate);
@@ -122,13 +142,21 @@ export class CaseRepository {
       query += ' AND created_at <= ?';
       params.push(filters.toDate);
     }
-    if (filters.search) {
+    if (filters.search && !searchConsumedByParticipants) {
       query += ' AND (title LIKE ? OR description LIKE ? OR case_number LIKE ?)';
       const term = `%${filters.search}%`;
       params.push(term, term, term);
     }
 
-    query += ' ORDER BY priority DESC, created_at DESC';
+    // Fixed whitelist only — no user input is interpolated into ORDER BY.
+    const sortOrders: Record<string, string> = {
+      createdAt_desc: 'created_at DESC',
+      createdAt_asc: 'created_at ASC',
+      updatedAt_desc: 'updated_at DESC',
+      severity_desc: 'priority DESC, created_at DESC',
+      status: 'status ASC, created_at DESC'
+    };
+    query += ` ORDER BY ${sortOrders[String(filters.sort ?? '')] || 'priority DESC, created_at DESC'}`;
 
     const countQuery = query.replace('SELECT *', 'SELECT COUNT(*) as count');
     const total = (db.prepare(countQuery).get(...params) as any)?.count || 0;
@@ -144,6 +172,49 @@ export class CaseRepository {
     });
 
     return paginate(cases, page, pageSize);
+  }
+
+  /** Counts per status (all known statuses present, zero-filled). */
+  countByStatus(): Record<string, number> {
+    const db = this.db.getConnection();
+    const counts: Record<string, number> = {};
+    for (const status of Object.values(DISCIPLINE_CONSTANTS.CASE_STATUS) as string[]) counts[status] = 0;
+    try {
+      const rows = db.prepare('SELECT status, COUNT(*) as count FROM cases GROUP BY status').all() as any[];
+      for (const row of rows) counts[String(row.status)] = Number(row.count || 0);
+    } catch (_) {}
+    return counts;
+  }
+
+  /** Repeat-offender dossier aggregates for one subject character (derived, no extra storage). */
+  statsForSubject(characterId: string, windowDays: number, recentLimit: number): {
+    totalCases: number; openCases: number; casesLast30Days: number; lastCaseAt: number | null; recent: Case[];
+  } {
+    const db = this.db.getConnection();
+    const since = now() - windowDays * 24 * 60 * 60 * 1000;
+    const agg = db.prepare(`
+      SELECT COUNT(*) as total,
+        SUM(CASE WHEN status NOT IN (?, ?) THEN 1 ELSE 0 END) as open_cases
+      FROM cases WHERE subject_character_id = ?
+    `).get(DISCIPLINE_CONSTANTS.CASE_STATUS.CLOSED, DISCIPLINE_CONSTANTS.CASE_STATUS.ARCHIVED, characterId) as any;
+    const last30 = db.prepare('SELECT COUNT(*) as count FROM cases WHERE subject_character_id = ? AND created_at >= ?')
+      .get(characterId, since) as any;
+    const last = db.prepare('SELECT MAX(created_at) as last_at FROM cases WHERE subject_character_id = ?')
+      .get(characterId) as any;
+    const rows = db.prepare('SELECT * FROM cases WHERE subject_character_id = ? ORDER BY created_at DESC LIMIT ?')
+      .all(characterId, recentLimit) as any[];
+    const recent = rows.map(row => {
+      const c = this.mapRow(row);
+      c.evidence = [];
+      return c;
+    });
+    return {
+      totalCases: Number(agg?.total || 0),
+      openCases: Number(agg?.open_cases || 0),
+      casesLast30Days: Number(last30?.count || 0),
+      lastCaseAt: last?.last_at != null ? Number(last.last_at) : null,
+      recent
+    };
   }
 
   update(id: string, updates: Partial<Case>): Case | null {
@@ -261,18 +332,6 @@ export class CaseRepository {
       updatedAt: row.updated_at
     };
   }
-}
-
-export interface CaseFilters {
-  status?: string;
-  caseType?: string;
-  reportedBy?: string;
-  assignedTo?: string;
-  subjectCharacterId?: string;
-  priority?: number;
-  fromDate?: number;
-  toDate?: number;
-  search?: string;
 }
 
 export class WitnessRepository {
@@ -460,6 +519,22 @@ export class AuditRepository {
     return paginate(logs, page, pageSize);
   }
 
+  /**
+   * All audit entries belonging to one case, oldest first: direct case
+   * entries plus witness entries whose details reference the case.
+   */
+  findCaseTimeline(caseId: string, limit: number = 200): AuditLog[] {
+    const db = this.db.getConnection();
+    const rows = db.prepare(`
+      SELECT * FROM audit_log
+      WHERE (target_type = 'case' AND target_id = ?)
+         OR (target_type = 'witness' AND details LIKE ?)
+      ORDER BY created_at ASC, rowid ASC
+      LIMIT ?
+    `).all(caseId, `%"caseId":"${caseId}"%`, limit) as any[];
+    return rows.map(row => this.mapRow(row));
+  }
+
   cleanup(olderThanDays: number): number {
     const db = this.db.getConnection();
     const cutoff = now() - (olderThanDays * 24 * 60 * 60 * 1000);
@@ -484,11 +559,3 @@ export class AuditRepository {
   }
 }
 
-export interface AuditFilters {
-  action?: string;
-  actorId?: string;
-  targetType?: string;
-  targetId?: string;
-  fromDate?: number;
-  toDate?: number;
-}
