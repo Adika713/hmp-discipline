@@ -2,6 +2,20 @@
 
 A completely standalone ArcaneMP resource for managing disciplinary cases, witness statements, and character records at Hogwarts School of Witchcraft and Wizardry.
 
+## Telepítés / Install (3 lépés / 3 steps)
+
+1. **Letöltés / Download:** Töltsd le a legutóbbi release zip-et a [Releases](https://github.com/Adika713/hmp-discipline/releases) oldalról, és csomagold ki a szerver `resources/` mappájába. / Download the latest release zip from the Releases page and extract it into your server's `resources/` folder (keep the folder name `hmp-hogwarts-discipline`).
+2. **(Opcionális / Optional)** Ha szeretnél explicit admint, írd be a `config/default.json`-ba: `"serverAdmins": ["<your-nickname-or-id>"]`. / Optionally add explicit admins in `config/default.json`: `"serverAdmins": ["<your-nickname-or-id>"]`.
+3. **Indítás / Restart:** Indítsd újra a szervert. Az academy-ui / admins.json / acl.xml stb. szerinti meglévő adminjaid és ownereid automatikusan hozzáférnek. / Restart the server. Existing admins/owners (from academy-ui, admins.json, acl.xml, etc.) automatically get access.
+
+Semmi más: nincs build, nincs `npm install`, nincs config-kotrás az alapműködéshez. / Nothing else: no build step, no `npm install`, no config editing needed for normal use. The database is auto-created at `data/hmp-hogwarts-discipline.db` inside the resource.
+
+### Ha nem működik / If it doesn't work
+
+- Nézd meg a szerverlogot: keresd a `[hmp-hogwarts-discipline]` sorokat — különösen a `Database file: …` és az `Admin auto-detection: …` sorokat. / Check the server log for `[hmp-hogwarts-discipline]` lines — especially `Database file: …` and `Admin auto-detection: …`.
+- Ha senki nem admin: a detekció fail-closed (forrás nélkül senki sem admin). Add hozzá magad: `"serverAdmins": ["<your-nickname-or-id>"]` a `config/default.json`-ban, majd restart. / If nobody is admin: detection is fail-closed (no source = no admin). Add yourself via `serverAdmins` in `config/default.json` and restart.
+- Részletes hibakeresés: `docs/TROUBLESHOOTING.md`, beállítások: `docs/CONFIGURATION.md`. / Details: `docs/TROUBLESHOOTING.md`; configuration: `docs/CONFIGURATION.md`.
+
 ## Features
 
 - **Zero External Dependencies** - No HMP Foundations, HMP Core, or any other roleplay framework required

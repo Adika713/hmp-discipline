@@ -5,14 +5,18 @@
  *
  * This module NEVER writes to any external file. It only stats/reads JSON
  * files whose resource directory name looks admin-related (admin, perm,
- * role, owner, staff — plus the known `academy-ui`) and a small set of
- * server-root config files. Every probe is defensive: unreadable,
- * oversized, or unparsable files are skipped silently. If nothing is
- * discovered the result is empty and callers fail closed (no auto-admin).
+ * role, owner, staff — plus the known `academy-ui`), a small set of
+ * server-root config files, server-root data/*admin*|*owner*.json state
+ * files (explicit keys only), and standard MTA acl.xml/mtaserver.conf when
+ * actually present. Every probe is defensive: unreadable, oversized, or
+ * unparsable files are skipped silently. If nothing is discovered the
+ * result is empty and callers fail closed (no auto-admin).
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.isIdentifierLike = isIdentifierLike;
 exports.extractAdminIdentifiers = extractAdminIdentifiers;
+exports.extractAclAdminIdentifiers = extractAclAdminIdentifiers;
+exports.extractMtaConfAdminIdentifiers = extractMtaConfAdminIdentifiers;
 exports.discoverAdminIdentifiers = discoverAdminIdentifiers;
 exports.playerIdentifiers = playerIdentifiers;
 const fs_1 = require("fs");
@@ -20,19 +24,22 @@ const path_1 = require("path");
 const ADMIN_WORDS = new Set([
     'admin', 'administrator', 'administrators', 'owner', 'owners', 'root',
     'superadmin', 'headadmin', 'server-admin', 'serveradmin',
+    'founder', 'founders', 'head', 'staff',
     'igazgató', 'tulajdonos', 'tulaj'
 ]);
 const LIST_KEYS = [
     'admins', 'administrators', 'owners', 'admin', 'owner', 'staff',
-    'adminList', 'ownerList', 'adminsList', 'ownersList'
+    'adminList', 'ownerList', 'adminsList', 'ownersList',
+    'accountIds', 'identities', 'adminIds', 'ownerIds'
 ];
 const IDENTIFIER_FIELDS = [
-    'nickname', 'name', 'serverId', 'id', 'accountId',
+    'nickname', 'name', 'serverId', 'id', 'accountId', 'serial',
     'steam', 'steamId', 'discord', 'discordId', 'license', 'identifier'
 ];
 const RESOURCE_FILE_CANDIDATES = [
     'data/permissions.json',
     'data/roles.json',
+    'data/charroles.json',
     'data/admins.json',
     'data/owners.json',
     'data/staff.json',
@@ -199,6 +206,80 @@ function probeFile(file, label, explicitKeysOnly, out, sources) {
     }
     catch (_) { }
 }
+function readTextCapped(file) {
+    try {
+        if (!(0, fs_1.existsSync)(file))
+            return null;
+        const st = (0, fs_1.statSync)(file);
+        if (!st.isFile() || st.size > MAX_FILE_BYTES)
+            return null;
+        return (0, fs_1.readFileSync)(file, 'utf8');
+    }
+    catch (_) {
+        return null;
+    }
+}
+/**
+ * Standard MTA-style acl.xml: members (<object name="user.Nick"/>,
+ * "serial.XXXX", "ip.…") of admin-equivalent <group name="…"> blocks.
+ * Dormant unless such a file actually exists on the server.
+ */
+function extractAclAdminIdentifiers(xml, out = new Set()) {
+    let added = 0;
+    try {
+        const groupRe = /<group\b[^>]*\bname\s*=\s*"([^"]*)"[^>]*>([\s\S]*?)<\/group>/gi;
+        let m;
+        while ((m = groupRe.exec(xml)) !== null) {
+            const groupName = String(m[1] || '').trim();
+            const isAdminGroup = isAdminishString(groupName) || /admin|owner|root|founder/i.test(groupName);
+            if (!isAdminGroup)
+                continue;
+            const objectRe = /<object\b[^>]*\bname\s*=\s*"([^"]*)"/gi;
+            let om;
+            while ((om = objectRe.exec(m[2])) !== null) {
+                const raw = String(om[1] || '').trim();
+                if (!raw)
+                    continue;
+                added += accept(out, raw);
+                const dot = raw.indexOf('.');
+                if (dot > 0) {
+                    const prefix = raw.slice(0, dot).toLowerCase();
+                    if (prefix === 'user' || prefix === 'serial' || prefix === 'player') {
+                        added += accept(out, raw.slice(dot + 1));
+                    }
+                }
+            }
+        }
+    }
+    catch (_) { }
+    return added;
+}
+/** Legacy mtaserver.conf-style explicit admin declarations (`admin = nick`). */
+function extractMtaConfAdminIdentifiers(text, out = new Set()) {
+    let added = 0;
+    try {
+        const re = /(?:^|\n)\s*[#;]?\s*admins?\s*[:=]\s*([^\s#;,\]]+)/gi;
+        let m;
+        while ((m = re.exec(text)) !== null) {
+            added += accept(out, m[1]);
+        }
+    }
+    catch (_) { }
+    return added;
+}
+function probeTextFile(file, label, extract, out, sources) {
+    try {
+        const text = readTextCapped(file);
+        if (text === null)
+            return;
+        const before = out.size;
+        extract(text, out);
+        const entries = out.size - before;
+        if (entries > 0)
+            sources.push({ source: label, entries });
+    }
+    catch (_) { }
+}
 /**
  * Scan `resourcesDir` (the folder containing all resource folders) for
  * admin/owner identifiers. Read-only; returns an empty set when nothing
@@ -231,6 +312,29 @@ function discoverAdminIdentifiers(resourcesDir) {
         for (const rel of SERVER_ROOT_CANDIDATES) {
             probeFile((0, path_1.join)(serverRoot, rel), `server-root/${rel}`, true, identifiers, sources);
         }
+        // Server-root data/ state files used by admin resources on this
+        // ecosystem (e.g. hu-admin-owners.json: accountIds/identities owners;
+        // afk-adminmenu.json: owners list). Explicit-keys extraction only, so
+        // group-rule configs (hmp-admin.json roleRules) yield no identifiers.
+        try {
+            const dataDir = (0, path_1.join)(serverRoot, 'data');
+            if ((0, fs_1.existsSync)(dataDir)) {
+                for (const entry of (0, fs_1.readdirSync)(dataDir, { withFileTypes: true })) {
+                    if (!entry.isFile())
+                        continue;
+                    if (!/\.json$/i.test(entry.name))
+                        continue;
+                    if (!/admin|owner|staff/i.test(entry.name))
+                        continue;
+                    probeFile((0, path_1.join)(dataDir, entry.name), `server-root/data/${entry.name}`, true, identifiers, sources);
+                }
+            }
+        }
+        catch (_) { }
+        // MTA-style files, probed only when present (absent on ArcaneMP servers).
+        probeTextFile((0, path_1.join)(serverRoot, 'acl.xml'), 'server-root/acl.xml', extractAclAdminIdentifiers, identifiers, sources);
+        probeTextFile((0, path_1.join)(serverRoot, 'mtaserver.conf'), 'server-root/mtaserver.conf', extractMtaConfAdminIdentifiers, identifiers, sources);
+        probeTextFile((0, path_1.join)(resourcesDir, 'acl.xml'), 'resources/acl.xml', extractAclAdminIdentifiers, identifiers, sources);
     }
     catch (_) { }
     return { identifiers, sources };

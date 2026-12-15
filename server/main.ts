@@ -173,7 +173,7 @@ function ecosystemAdminNicknames(): Set<string> {
       const rolesPath = join(base, 'roles.json');
       if (existsSync(rolesPath)) {
         const roles = JSON.parse(readFileSync(rolesPath, 'utf8'));
-        const adminWords = ['admin', 'administrator', 'owner', 'igazgató', 'tulajdonos'];
+        const adminWords = ['admin', 'administrator', 'owner', 'root', 'founder', 'superadmin', 'headadmin', 'head', 'staff', 'igazgató', 'tulajdonos', 'tulaj'];
         for (const [nick, entry] of Object.entries(roles || {})) {
           const e: any = entry as any;
           const candidates: string[] = [];
