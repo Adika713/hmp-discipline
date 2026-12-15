@@ -58,6 +58,7 @@ Edit `config/default.json` — safe defaults are pre-filled:
 - `"locale": "hu"` — UI and server messages in Hungarian (default) or `"en"`
 - `"serverAdmins": []` — nicknames / serverIds / accountIds with full access
 - `"serverAdminGroups": []` — player group names treated as admins/owners
+- `"characterProvider": "auto"` — mirror character identity from `academy-characters`/`hmp_characters` when installed, else standalone (see *External Character Provider* under Configuration)
 - `"database": { "filename": "hmp-hogwarts-discipline.db" }` — relative to the
   server working directory; migrations run automatically on first start
 - `"ui": { "requestTimeoutMs": 30000 }`, `"broadcast": { "enabled": true }`
@@ -176,19 +177,45 @@ only server admins or existing `discipline.admin.provision` holders may run).
 }
 ```
 
-#### External Character Framework
+#### External Character Provider (`characterProvider`)
+
+Character identity can be mirrored from an external character resource
+instead of discipline-local rows. One top-level setting in
+`config/default.json` controls it:
 
 ```json
 {
-  "integrations": {
-    "externalCharacter": {
-      "enabled": true,
-      "resourceName": "my-character-framework",
-      "exportName": "getCharacter"
-    }
-  }
+  "characterProvider": "auto"
 }
 ```
+
+| Value | Behaviour |
+|-------|-----------|
+| `auto` (default) | Use `academy_characters` if installed, else `hmp_characters` if installed, else standalone rows. |
+| `academy_characters` | Force the `academy-characters` resource (JSON-per-account files in its `server/data/` folder). |
+| `hmp_characters` | Force an `hmp_characters` resource using the same JSON-per-account layout. |
+| `standalone` | Always use discipline-local characters (auto-created on first link). |
+
+When a provider is active, discipline mirrors the provider's
+name/house/year into its own `characters` table (keyed by provider +
+sanitized account nickname) and **never creates placeholder
+“Student” characters** for players who have a provider character.
+Legacy placeholders linked to the same player are upgraded in place, so
+roles and case history are preserved. Players who have not created their
+provider character yet are linked lazily on the next UI open/action.
+Case/witness subjects and assignees also resolve by provider-side
+nickname and by provider-only names (mirrored on demand).
+
+Start order is not critical: detection is repeated per action and the
+provider's `academy:player:entered` / `academy:character:created` /
+`academy:character:edited` / `academy:alt:switch` /
+`academy:sorting:finalize` events refresh mirrors live. Having the
+provider resource installed before discipline start is still recommended
+so the boot-time sync mirrors everyone immediately. If a forced provider
+is not installed, discipline logs a warning and creates no characters at
+all until the provider appears (switch to `standalone` to opt out).
+Optional `characterProviderDataDir` overrides the provider data
+directory (absolute, or relative to this resource's root).
 
 ## Database
 

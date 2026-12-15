@@ -6,6 +6,7 @@ const fs_1 = require("fs");
 const database_1 = require("./database");
 const config_1 = require("./config");
 const services_1 = require("./services");
+const characterProvider_1 = require("./services/characterProvider");
 const constants_1 = require("../shared/constants");
 const utils_1 = require("../shared/utils");
 const locales_1 = require("../shared/locales");
@@ -40,6 +41,25 @@ async function initialize() {
         auditService = new services_1.AuditService(dbManager);
         permissionService = new services_1.PermissionService(dbManager);
         adminService = new services_1.AdminService(dbManager);
+        // External character provider (auto-detected per characterProvider
+        // config). Mirroring is repeatable and load-order independent: events
+        // and lazy linking keep rows fresh even if the provider starts later.
+        try {
+            const resolved = (0, characterProvider_1.resolveCharacterProvider)(config);
+            if (resolved.mode === 'external' && resolved.provider) {
+                const mirrored = characterService.syncExternalCharacters(500, true);
+                console.log(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] External character provider active: ${resolved.provider.name} (characterProvider=${resolved.requested}); mirrored ${mirrored} characters`);
+            }
+            else if (resolved.mode === 'external-unavailable') {
+                console.warn(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] characterProvider='${resolved.requested}' is configured but its data directory was not found; external characters are unavailable and no placeholder characters will be created`);
+            }
+            else {
+                console.log(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Standalone character mode (characterProvider=${resolved.requested}, no external provider detected)`);
+            }
+        }
+        catch (providerError) {
+            console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] External character provider init failed:`, providerError);
+        }
         isInitialized = true;
         console.log(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Initialized successfully`);
     }
@@ -165,11 +185,65 @@ Events.on('resourceStop', (resourceName) => {
     isInitialized = false;
     console.log(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Stopped`);
 });
+function safeConfig() {
+    try {
+        return (0, config_1.getConfigManager)().getAll();
+    }
+    catch (_) {
+        return null;
+    }
+}
+function resolvedProvider() {
+    return (0, characterProvider_1.resolveCharacterProvider)(safeConfig());
+}
+function setPlayerExpandos(player, character) {
+    player.disciplineCharacterId = character.id;
+    player.disciplineAccountId = character.accountId || undefined;
+    player.disciplinePermissions = permissionService.getEffectivePermissions(character.id);
+    player.disciplineRoles = characterService.getRoles(character.id).map(r => r.role);
+    player.disciplineIsAdmin = (player.disciplineRoles || []).includes('administrator') || isServerAdminOrOwner(player);
+}
 function linkPlayerCharacter(player) {
     if (!isInitialized)
         return null;
     try {
         const serverId = player.serverId || player.id;
+        const resolved = resolvedProvider();
+        if (resolved.mode === 'external' && resolved.provider) {
+            const ext = resolved.provider.readForNickname(player.nickname);
+            if (ext) {
+                const character = characterService.mirrorExternal(ext, {
+                    playerServerId: serverId,
+                    accountId: player.accountId || null
+                });
+                if (character) {
+                    setPlayerExpandos(player, character);
+                    return character;
+                }
+                return null;
+            }
+            // Provider character not created yet (still in creator/selection):
+            // keep an already-mirrored row if there is one, otherwise wait for
+            // the lazy retry instead of creating a "Student" placeholder.
+            const existing = characterService.findByServerId(serverId);
+            if (existing && existing.externalId) {
+                setPlayerExpandos(player, existing);
+                return existing;
+            }
+            return null;
+        }
+        if (resolved.mode === 'external-unavailable') {
+            // Provider explicitly configured but not installed: never invent
+            // placeholder characters; an existing mirrored row still works.
+            const existing = characterService.findByServerId(serverId);
+            if (existing && existing.externalId) {
+                setPlayerExpandos(player, existing);
+                return existing;
+            }
+            return null;
+        }
+        // Standalone mode (characterProvider 'standalone', or 'auto' with no
+        // provider resource present): original behaviour.
         let character = characterService.findByServerId(serverId);
         if (!character) {
             character = characterService.register({
@@ -189,11 +263,7 @@ function linkPlayerCharacter(player) {
                 isActive: true
             });
         }
-        player.disciplineCharacterId = character.id;
-        player.disciplineAccountId = character.accountId || undefined;
-        player.disciplinePermissions = permissionService.getEffectivePermissions(character.id);
-        player.disciplineRoles = characterService.getRoles(character.id).map(r => r.role);
-        player.disciplineIsAdmin = (player.disciplineRoles || []).includes('administrator') || isServerAdminOrOwner(player);
+        setPlayerExpandos(player, character);
         return character;
     }
     catch (error) {
@@ -201,6 +271,63 @@ function linkPlayerCharacter(player) {
         return null;
     }
 }
+/**
+ * Re-mirror the player's external character (identity may have been edited
+ * or the player may have switched alts since connecting) and return the
+ * freshest discipline row. Falls back to the given character on any issue.
+ */
+function refreshCharacterFromProvider(player, character) {
+    try {
+        const resolved = resolvedProvider();
+        if (resolved.mode !== 'external' || !resolved.provider)
+            return character;
+        const ext = resolved.provider.readForNickname(player.nickname);
+        if (!ext)
+            return character;
+        const fresh = characterService.mirrorExternal(ext, {
+            playerServerId: player.serverId || player.id,
+            accountId: player.accountId || null
+        });
+        return fresh || character;
+    }
+    catch (_) {
+        return character;
+    }
+}
+// External provider lifecycle: academy-characters announces the account
+// nickname when a character is created/entered/edited or an alt is switched.
+// Re-mirror immediately so discipline identity (and the F7 badge) stay fresh.
+function onExternalProviderEvent(nick) {
+    try {
+        if (!isInitialized)
+            return;
+        const resolved = resolvedProvider();
+        if (resolved.mode !== 'external' || !resolved.provider)
+            return;
+        const ext = resolved.provider.readForNickname(nick);
+        if (ext)
+            characterService.mirrorExternal(ext);
+    }
+    catch (error) {
+        console.error(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] External provider event handling failed:`, error);
+    }
+}
+Events.on('academy:player:entered', onExternalProviderEvent);
+Events.on('academy:character:created', onExternalProviderEvent);
+Events.on('academy:character:edited', onExternalProviderEvent);
+Events.on('academy:alt:switch', onExternalProviderEvent);
+Events.on('academy:sorting:finalize', (nick, house) => {
+    onExternalProviderEvent(nick);
+    try {
+        if (!isInitialized || typeof house !== 'string' || !house.trim())
+            return;
+        const row = characterService.findByExternalIdAny((0, characterProvider_1.sanitizeExternalId)(nick));
+        if (row && row.house !== house.trim()) {
+            characterService.update(row.id, { house: house.trim() });
+        }
+    }
+    catch (_) { }
+});
 Events.on('playerConnected', (player) => {
     const character = linkPlayerCharacter(player);
     if (!character) {
@@ -273,6 +400,10 @@ Events.onClient('discipline:ui:action', (player, raw) => {
         emitResponse(player, action.requestId, (0, utils_1.createErrorResponse)((0, locales_1.t)('character_not_found', getLocale())));
         return;
     }
+    // Percent-fresh identity: expandos are unreliable across ArcaneMP event
+    // wrappers, and the external character may have changed since connect.
+    character = refreshCharacterFromProvider(player, character);
+    setPlayerExpandos(player, character);
     handleUIAction(player, character, action);
 });
 function handleUIAction(player, character, action) {
@@ -428,6 +559,8 @@ function handleUIAction(player, character, action) {
                     lastName: character.lastName,
                     house: character.house,
                     year: character.year,
+                    characterProvider: character.characterProvider || null,
+                    externalId: character.externalId || null,
                     isActive: character.isActive,
                     isAdmin,
                     isServerAdmin: serverAdmin,
@@ -448,6 +581,10 @@ function handleUIAction(player, character, action) {
                 emitResponse(player, action.requestId, permDenied());
                 return;
             }
+            try {
+                characterService.syncExternalCharacters(500);
+            }
+            catch (_) { }
             const results = action.payload.query ? characterService.search(action.payload.query) : characterService.list(true, 1, 50).data;
             emitResponse(player, action.requestId, (0, utils_1.createSuccessResponse)(results));
             break;

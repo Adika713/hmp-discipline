@@ -73,6 +73,15 @@ export interface Config {
   serverAdmins?: string[];
   /** Player group/role names treated as server admins/owners. */
   serverAdminGroups?: string[];
+  /**
+   * External character provider: 'auto' (default; academy_characters, then
+   * hmp_characters, then standalone), 'standalone', 'hmp_characters', or
+   * 'academy_characters'. When an external provider is active, character
+   * identity is mirrored from it and no placeholder characters are created.
+   */
+  characterProvider?: 'auto' | 'standalone' | 'hmp_characters' | 'academy_characters';
+  /** Optional override for the provider data directory (absolute, or relative to the resource root). */
+  characterProviderDataDir?: string;
   broadcast?: BroadcastConfig;
   integrations: IntegrationConfig;
   adminBootstrapSecret: string;
@@ -87,6 +96,10 @@ export interface Character {
   id: string;
   serverId: string;
   accountId: string | null;
+  /** External provider name ('academy_characters'/'hmp_characters') or null for standalone rows. */
+  characterProvider?: string | null;
+  /** Provider-side character identity (sanitized account nickname) or null for standalone rows. */
+  externalId?: string | null;
   firstName: string;
   lastName: string;
   house: string | null;

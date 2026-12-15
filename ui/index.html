@@ -1322,6 +1322,10 @@
       return !!result && (result.code === 'insufficient_permissions' || /jogosultság|permission/i.test(String(result.error || '')));
     }
 
+    function isCancelled(result) {
+      return !!result && result.code === 'ui_cancelled';
+    }
+
     function statusLabel(status) {
       const key = 'status_' + status;
       const v = STRINGS[key];
@@ -1361,9 +1365,13 @@
     const pendingPageRequests = new Map();
 
     function cancelPendingPageRequests() {
+      // Resolve (do not hang) cancelled requests with a ui_cancelled code so
+      // awaiters can tell "UI was closed" apart from a genuine failure and
+      // stay silent instead of surfacing stale errors/toasts.
       pendingPageRequests.forEach((entry) => {
         window.removeEventListener('discipline:ui:response', entry.handler);
         clearTimeout(entry.timer);
+        if (entry.resolve) entry.resolve({ success: false, error: 'UI closed', code: 'ui_cancelled' });
       });
       pendingPageRequests.clear();
     }
@@ -1395,10 +1403,10 @@
         const timer = setTimeout(() => {
           window.removeEventListener('discipline:ui:response', handler);
           pendingPageRequests.delete(requestId);
-          resolve({ success: false, error: t('toast_request_timeout') });
+          resolve({ success: false, error: t('toast_request_timeout'), code: 'timeout' });
         }, REQUEST_TIMEOUT_MS);
 
-        pendingPageRequests.set(requestId, { handler, timer });
+        pendingPageRequests.set(requestId, { handler, timer, resolve });
 
         if (typeof callEvent === 'function') {
           callEvent('discipline:ui:action', JSON.stringify({ type, payload, requestId }));
@@ -1538,6 +1546,7 @@
           ]);
 
           if (!casesResult.success) {
+            if (isCancelled(casesResult)) return;
             if (!isPermError(casesResult)) {
               showNotification('error', t('error_title'), casesResult.error || t('failed_load_dashboard_data'));
             }
@@ -1637,6 +1646,7 @@
         try {
           const result = await api.cases.list({}, page, 25);
           if (!result.success) {
+            if (isCancelled(result)) return;
             if (isPermError(result)) {
               document.getElementById('cardContent').innerHTML = `<div class="empty-state animate-in"><h3>${escapeHtml(t('failed_load_cases_title'))}</h3><p>${escapeHtml(t('no_permission_page'))}</p></div>`;
             } else {
@@ -1707,7 +1717,7 @@
           if (state.cases.length === 0) {
             await api.cases.list({}, 1, 100).then(r => {
               state.cases = (r.data && r.data.data) || [];
-              if (!r.success && !isPermError(r)) showNotification('error', t('error_title'), r.error || t('failed_load_cases'));
+              if (!r.success && !isPermError(r) && !isCancelled(r)) showNotification('error', t('error_title'), r.error || t('failed_load_cases'));
             });
           }
 
@@ -1743,6 +1753,7 @@
         try {
           const result = await api.characters.search('');
           if (!result.success) {
+            if (isCancelled(result)) return;
             if (isPermError(result)) {
               document.getElementById('cardContent').innerHTML = `<div class="empty-state animate-in"><h3>${escapeHtml(t('failed_load_characters_title'))}</h3><p>${escapeHtml(t('no_permission_page'))}</p></div>`;
             } else {
@@ -1802,6 +1813,7 @@
         try {
           const result = await api.audit.list({}, page, 50);
           if (!result.success) {
+            if (isCancelled(result)) return;
             if (isPermError(result)) {
               document.getElementById('cardContent').innerHTML = `<div class="empty-state animate-in"><h3>${escapeHtml(t('failed_load_audit_title'))}</h3><p>${escapeHtml(t('no_permission_page'))}</p></div>`;
             } else {
@@ -1897,6 +1909,7 @@
         ]);
         if (!result.success || !result.data) {
           if (state.currentCaseId === id) state.currentCaseId = null;
+          if (isCancelled(result)) return;
           showNotification('error', t('error_title'), (result && result.error) || t('case_not_found'));
           return;
         }
@@ -1989,7 +2002,7 @@
         // Witnesses were fetched in parallel with the case above
         if (witnessesResult.success && witnessesResult.data) {
           renderWitnesses(witnessesResult.data);
-        } else if (isPermError(witnessesResult)) {
+        } else if (isPermError(witnessesResult) || isCancelled(witnessesResult)) {
           renderWitnesses([]);
         } else {
           showNotification('error', t('error_title'), witnessesResult.error || t('failed_load_witnesses'));
@@ -2122,7 +2135,7 @@
           showNotification('success', t('success_title'), t('toast_case_created'));
           closeModal();
           navigateTo('cases');
-        } else {
+        } else if (!isCancelled(result)) {
           showNotification('error', t('error_title'), result.error || t('failed_create_case'));
         }
       } catch (error) {
@@ -2194,7 +2207,7 @@
           showNotification('success', t('success_title'), t('toast_case_updated'));
           closeModal();
           viewCase(id);
-        } else {
+        } else if (!isCancelled(result)) {
           showNotification('error', t('error_title'), result.error || t('failed_update_case'));
         }
       } catch (error) {
@@ -2232,7 +2245,7 @@
           showNotification('success', t('success_title'), t('toast_case_assigned'));
           closeModal();
           viewCase(id);
-        } else {
+        } else if (!isCancelled(result)) {
           showNotification('error', t('error_title'), result.error || t('failed_assign_case'));
         }
       } catch (error) {
@@ -2270,7 +2283,7 @@
           showNotification('success', t('success_title'), t('toast_case_closed'));
           closeModal();
           viewCase(id);
-        } else {
+        } else if (!isCancelled(result)) {
           showNotification('error', t('error_title'), result.error || t('failed_close_case'));
         }
       } catch (error) {
@@ -2306,7 +2319,7 @@
         if (result.success) {
           showNotification('success', t('success_title'), t('toast_witness_submitted'));
           closeModal();
-        } else {
+        } else if (!isCancelled(result)) {
           showNotification('error', t('error_title'), result.error || t('failed_submit_witness'));
         }
       } catch (error) {
@@ -2323,6 +2336,7 @@
       showLoading(true);
       try {
         const result = await api.witnesses.list(caseId);
+        if (isCancelled(result)) return;
         const container = document.getElementById('witnessesList');
         
         if (result.success && result.data && result.data.length > 0) {
@@ -2361,13 +2375,9 @@
     };
 
     window.searchCharacters = debounce(async (query) => {
-      if (!query.trim()) {
-        const result = await api.characters.search('');
-        state.characters = result.data || [];
-      } else {
-        const result = await api.characters.search(query);
-        state.characters = result.data || [];
-      }
+      const result = await api.characters.search(query.trim() ? query : '');
+      if (isCancelled(result)) return;
+      state.characters = result.data || [];
       renderCharacters();
     }, 300);
 
@@ -2529,18 +2539,38 @@
       });
 
       // Listen for messages from parent (ArcaneMP Web.emit custom events)
+      // Epoch guards badge writes: only the latest load may update the
+      // header, so a late/cancelled response from a previous open cycle
+      // can never overwrite a newer successful badge with "Unknown".
+      let userEpoch = 0;
+
+      function setBadgeLoading() {
+        const nameEl = document.getElementById('userName');
+        if (nameEl && !state.currentUser) nameEl.textContent = t('loading');
+      }
+
       window.addEventListener('discipline:open', async (event) => {
         const d = parseDetail(event);
         isUIOpen = true;
         try { showLoading(false); } catch (_) {}
-        if (!state.currentUser) {
-          // Load locale/permissions first so the first render is localized
-          // and permission-gated without error toasts.
-          try { await loadCurrentUser(); } catch (_) {}
+        // Always (re)load user info on open. Await only when the badge or
+        // permission-gated navigation is not known yet, so rapid toggles
+        // stay responsive; a cancelled load resolves ui_cancelled and the
+        // next open retries instead of leaving a permanent Unknown.
+        const badgeEl = document.getElementById('userName');
+        const badgeKnown = !!state.currentUser && badgeEl && badgeEl.textContent &&
+          badgeEl.textContent !== t('unknown') && badgeEl.textContent !== t('loading');
+        const loadPromise = loadCurrentUser();
+        if (!badgeKnown) {
+          try { await loadPromise; } catch (_) {}
+        } else {
+          loadPromise.catch(() => {});
         }
+        if (!isUIOpen) return;
         navigateTo(d.page || 'dashboard', d.data || {});
       });
       window.addEventListener('discipline:close', () => {
+        userEpoch++;
         try { cancelPendingPageRequests(); } catch (_) {}
         try { closeModal(); } catch (_) {}
         try { showLoading(false); } catch (_) {}
@@ -2607,8 +2637,10 @@
       // Load current character + locale + permissions for the header badge
       // and permission-gated navigation (never leave "Loading...").
       async function loadCurrentUser() {
+        const epoch = ++userEpoch;
         try {
           const result = await api.characters.me();
+          if (epoch !== userEpoch) return;
           const nameEl = document.getElementById('userName');
           if (result && result.success && result.data) {
             state.currentUser = result.data;
@@ -2621,12 +2653,19 @@
             if (nameEl) nameEl.textContent = name || t('unknown');
             const avatar = document.getElementById('userAvatar');
             if (avatar && name) avatar.textContent = name.charAt(0).toUpperCase();
-          } else {
+          } else if (isCancelled(result) || (result && result.code === 'timeout')) {
+            // Transient: UI closed mid-request or timed out. Keep the
+            // previous name (or neutral loading state) and retry on the
+            // next open instead of sticking on "Unknown".
+            if (!state.currentUser) setBadgeLoading();
+          } else if (!state.currentUser) {
+            // Genuine failure with no known user: show localized Unknown.
             if (nameEl) nameEl.textContent = t('unknown');
           }
+          // Genuine failure but a user is already known: keep the good badge.
         } catch (_) {
-          const nameEl = document.getElementById('userName');
-          if (nameEl) nameEl.textContent = t('unknown');
+          if (epoch !== userEpoch) return;
+          if (!state.currentUser) setBadgeLoading();
         }
       }
 

@@ -129,6 +129,7 @@ export function getDefaultConfig(): Config {
     locale: 'hu',
     serverAdmins: [],
     serverAdminGroups: [],
+    characterProvider: 'auto',
     broadcast: {
       enabled: true
     },

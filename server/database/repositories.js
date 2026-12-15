@@ -13,10 +13,10 @@ class CharacterRepository {
         const id = (0, utils_1.generateId)();
         const timestamp = (0, utils_1.now)();
         const stmt = db.prepare(`
-      INSERT INTO characters (id, server_id, account_id, first_name, last_name, house, year, blood_status, wand_wood, wand_core, wand_length, patronus, bio, avatar_url, is_active, created_at, updated_at, created_by)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO characters (id, server_id, account_id, character_provider, external_id, first_name, last_name, house, year, blood_status, wand_wood, wand_core, wand_length, patronus, bio, avatar_url, is_active, created_at, updated_at, created_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
-        stmt.run(id, character.serverId, character.accountId, character.firstName, character.lastName, character.house, character.year, character.bloodStatus, character.wandWood, character.wandCore, character.wandLength, character.patronus, character.bio, character.avatarUrl, character.isActive ? 1 : 0, timestamp, timestamp, character.createdBy);
+        stmt.run(id, character.serverId, character.accountId, character.characterProvider ?? null, character.externalId ?? null, character.firstName, character.lastName, character.house, character.year, character.bloodStatus, character.wandWood, character.wandCore, character.wandLength, character.patronus, character.bio, character.avatarUrl, character.isActive ? 1 : 0, timestamp, timestamp, character.createdBy);
         return this.findById(id);
     }
     findById(id) {
@@ -33,6 +33,16 @@ class CharacterRepository {
         const db = this.db.getConnection();
         const rows = db.prepare('SELECT * FROM characters WHERE account_id = ? ORDER BY created_at DESC').all(accountId);
         return rows.map(row => this.mapRow(row));
+    }
+    findByExternal(provider, externalId) {
+        const db = this.db.getConnection();
+        const row = db.prepare('SELECT * FROM characters WHERE character_provider = ? AND external_id = ?').get(provider, externalId);
+        return row ? this.mapRow(row) : null;
+    }
+    findByExternalIdAny(externalId) {
+        const db = this.db.getConnection();
+        const row = db.prepare('SELECT * FROM characters WHERE external_id = ? ORDER BY created_at ASC LIMIT 1').get(externalId);
+        return row ? this.mapRow(row) : null;
     }
     findAll(activeOnly = true, limit = 100, offset = 0) {
         const db = this.db.getConnection();
@@ -63,7 +73,8 @@ class CharacterRepository {
             return null;
         const allowedFields = [
             'firstName', 'lastName', 'house', 'year', 'bloodStatus', 'wandWood',
-            'wandCore', 'wandLength', 'patronus', 'bio', 'avatarUrl', 'isActive', 'accountId'
+            'wandCore', 'wandLength', 'patronus', 'bio', 'avatarUrl', 'isActive', 'accountId',
+            'serverId', 'characterProvider', 'externalId'
         ];
         const setClause = [];
         const params = [];
@@ -105,6 +116,8 @@ class CharacterRepository {
             id: row.id,
             serverId: row.server_id,
             accountId: row.account_id,
+            characterProvider: row.character_provider ?? null,
+            externalId: row.external_id ?? null,
             firstName: row.first_name,
             lastName: row.last_name,
             house: row.house,

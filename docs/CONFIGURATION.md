@@ -207,50 +207,69 @@ All events send a JSON payload with:
 }
 ```
 
-## External Character Framework Integration
+## External Character Provider
 
-If using another character framework (e.g., custom roleplay system), you can integrate it for character lookups.
+Character identity can be mirrored from an external character resource
+instead of discipline-local rows. This replaces the old
+`integrations.externalCharacter` export-based placeholder (that key is
+now unused).
 
 ### Configuration
 
+| Setting | Type | Default | Description |
+|---------|------|---------|-------------|
+| `characterProvider` | string | `auto` | `auto`, `standalone`, `hmp_characters`, or `academy_characters`. |
+| `characterProviderDataDir` | string | _(unset)_ | Optional override for the provider data directory: absolute path, or relative to this resource's root. |
+
 ```json
 {
-  "integrations": {
-    "externalCharacter": {
-      "enabled": true,
-      "resourceName": "my-character-framework",
-      "exportName": "getCharacter"
-    }
-  }
+  "characterProvider": "auto"
 }
 ```
 
-### Required Export
+- **`auto`** — uses `academy_characters` when its data directory exists,
+  then `hmp_characters`, otherwise standalone discipline-local characters.
+- **`academy_characters`** — forces the sibling `academy-characters`
+  resource: one JSON file per account in `server/data/<sanitized-nickname>.json`
+  (`first`, `last`, `sorting.house` after the sorting ceremony, plus
+  `academy-menu/data/years.json` for the school year when present).
+- **`hmp_characters`** — forces a sibling `hmp_characters` resource using
+  the same JSON-per-account layout in its `server/data/` folder.
+- **`standalone`** — always discipline-local characters, auto-created on
+  first link (the original behaviour).
 
-The external resource must export a function:
+### Mirroring semantics
 
-```javascript
-// In external resource (server-side)
-Exports.add('getCharacter', (serverId) => {
-  // Return character data or null
-  return {
-    id: 'char-uuid',
-    serverId: 'server-123',
-    firstName: 'Harry',
-    lastName: 'Potter',
-    house: 'Gryffindor',
-    // ... other fields
-  };
-});
-```
+- Provider identity (first/last name, house, year) is authoritative and
+  is mirrored into the discipline `characters` table, keyed by
+  `(character_provider, external_id)` where `external_id` is the
+  sanitized account nickname.
+- When a provider is active, **no placeholder characters are created**
+  for players who have a provider character. A legacy placeholder row
+  already linked to the same player is upgraded in place (same
+  discipline id, so roles/grants/case history survive).
+- Players who have not finished creating their provider character are
+  not linked yet; linking retries lazily on the next UI action/open
+  (the header badge shows the localized “unknown” only until then).
+- Case subjects/assignees resolve by discipline id, by mirrored
+  external id (nickname), by name, and by provider-only names — the
+  provider match is mirrored first and its discipline id is stored,
+  never raw provider text.
+- If a forced provider (`academy_characters`/`hmp_characters`) is not
+  installed, discipline logs a warning at startup and creates no
+  characters until the provider appears. Use `standalone` (or `auto`)
+  to fall back to local rows.
 
-### Usage
+### Start order & live updates
 
-When enabled, the system will:
-1. Check internal database first
-2. If not found, call external export with `serverId`
-3. Cache result for session
-4. Use for case subjects, witnesses, etc.
+Order-independent by design: provider detection runs per action, a full
+sync runs at resource start, and these provider events refresh the
+affected mirror immediately — `academy:player:entered`,
+`academy:character:created`, `academy:character:edited`,
+`academy:alt:switch` (nickname argument), and
+`academy:sorting:finalize` (nickname, house). Installing/starting the
+provider resource before discipline is still recommended so the
+boot-time sync mirrors everyone right away.
 
 ## Admin Bootstrap Secret
 

@@ -5,6 +5,7 @@ import { DatabaseManager, getDatabaseManager } from '../database';
 import { Character, Role, RoleAssignment, PermissionGrant, Case, WitnessStatement, AuditLog, PaginatedResponse, Permission, CaseFilters, AuditFilters, RoleInfo, PermissionInfo } from '../../shared/types';
 import { generateId, now, hashSecret, verifySecret, createSuccessResponse, createErrorResponse, hasPermission, combinePermissions, getRolePermissions, validateCharacterInput } from '../../shared/utils';
 import { DISCIPLINE_CONSTANTS } from '../../shared/constants';
+import { ExternalCharacter, getActiveCharacterProvider, sanitizeExternalId } from './characterProvider';
 
 export class CharacterService {
   private characters: CharacterRepository;
@@ -61,6 +62,109 @@ export class CharacterService {
     return this.characters.findByAccountId(accountId);
   }
 
+  findByExternal(provider: string, externalId: string): Character | null {
+    return this.characters.findByExternal(provider, externalId);
+  }
+
+  findByExternalIdAny(externalId: string): Character | null {
+    return this.characters.findByExternalIdAny(externalId);
+  }
+
+  private lastExternalSyncAt = 0;
+
+  /**
+   * Mirror an external provider character into the discipline characters
+   * table. Provider identity (name/house/year) is authoritative: an existing
+   * row for the same provider identity is refreshed in place, and a legacy
+   * placeholder row linked to the same player (e.g. an auto-created
+   * "Student") is upgraded in place so its id, roles, and case history are
+   * preserved. When the player server id is known it is adopted if free;
+   * offline-only mirrors carry a synthetic ext: server id until then.
+   */
+  mirrorExternal(ext: ExternalCharacter, opts?: { playerServerId?: string | null; accountId?: string | null }): Character | null {
+    try {
+      if (opts?.playerServerId) {
+        const byServer = this.characters.findByServerId(opts.playerServerId);
+        const sameExternal = byServer && byServer.externalId === ext.externalId &&
+          (!byServer.characterProvider || byServer.characterProvider === ext.provider);
+        if (byServer && (!byServer.externalId || sameExternal)) {
+          return this.refreshFromExternal(byServer, ext, opts) || byServer;
+        }
+      }
+
+      const byExternal = this.characters.findByExternal(ext.provider, ext.externalId);
+      if (byExternal) {
+        return this.refreshFromExternal(byExternal, ext, opts) || byExternal;
+      }
+
+      let serverId = `ext:${ext.provider}:${ext.externalId}`;
+      if (opts?.playerServerId && !this.characters.findByServerId(opts.playerServerId)) {
+        serverId = opts.playerServerId;
+      }
+
+      try {
+        return this.register({
+          serverId,
+          accountId: opts?.accountId ?? null,
+          characterProvider: ext.provider,
+          externalId: ext.externalId,
+          firstName: ext.firstName,
+          lastName: ext.lastName,
+          house: ext.house,
+          year: ext.year,
+          bloodStatus: null,
+          wandWood: null,
+          wandCore: null,
+          wandLength: null,
+          patronus: null,
+          bio: null,
+          avatarUrl: null,
+          isActive: true
+        });
+      } catch (_) {
+        // Lost a uniqueness race: return whichever row now represents them.
+        return this.characters.findByExternal(ext.provider, ext.externalId) ||
+          (opts?.playerServerId ? this.characters.findByServerId(opts.playerServerId) : null);
+      }
+    } catch (error) {
+      console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] mirrorExternal failed for ${ext.provider}:${ext.externalId}:`, error);
+      return null;
+    }
+  }
+
+  private refreshFromExternal(row: Character, ext: ExternalCharacter, opts?: { playerServerId?: string | null; accountId?: string | null }): Character | null {
+    const updates: Partial<Character> = {
+      firstName: ext.firstName,
+      lastName: ext.lastName,
+      characterProvider: ext.provider,
+      externalId: ext.externalId
+    };
+    if (ext.house !== null) updates.house = ext.house;
+    if (ext.year !== null) updates.year = ext.year;
+    if (opts?.playerServerId && row.serverId !== opts.playerServerId &&
+      !this.characters.findByServerId(opts.playerServerId)) {
+      updates.serverId = opts.playerServerId;
+    }
+    if (opts?.accountId && !row.accountId) updates.accountId = opts.accountId;
+
+    const changed = Object.keys(updates).some(key => (row as any)[key] !== (updates as any)[key]);
+    if (!changed) return row;
+    return this.characters.update(row.id, updates);
+  }
+
+  /** Mirror every character the active external provider exposes. Returns how many were mirrored. */
+  syncExternalCharacters(limit: number = 500, force: boolean = false): number {
+    if (!force && this.lastExternalSyncAt && Date.now() - this.lastExternalSyncAt < 10000) return 0;
+    const provider = getActiveCharacterProvider();
+    if (!provider) return 0;
+    let mirrored = 0;
+    for (const ext of provider.listAll(limit)) {
+      if (this.mirrorExternal(ext)) mirrored++;
+    }
+    this.lastExternalSyncAt = Date.now();
+    return mirrored;
+  }
+
   getProfile(characterId: string): Character & { roles: Role[]; permissions: Permission[]; caseCount: number; witnessCount: number } | null {
     const character = this.characters.findById(characterId);
     if (!character) return null;
@@ -79,6 +183,21 @@ export class CharacterService {
   }
 
   search(query: string, limit: number = 50): Character[] {
+    // Mirror provider characters matching the query first so people whose
+    // discipline row does not exist yet are still findable by name.
+    try {
+      const provider = getActiveCharacterProvider();
+      const wanted = query.trim().toLowerCase();
+      if (provider && wanted) {
+        for (const ext of provider.listAll(500)) {
+          const full = `${ext.firstName} ${ext.lastName}`.trim().toLowerCase();
+          if (full.includes(wanted) || ext.firstName.toLowerCase().includes(wanted) ||
+            ext.lastName.toLowerCase().includes(wanted) || ext.externalId.includes(wanted)) {
+            this.mirrorExternal(ext);
+          }
+        }
+      }
+    } catch (_) {}
     return this.characters.search(query, limit);
   }
 
@@ -241,6 +360,15 @@ export class CaseService {
     const byId = this.characters.findById(raw);
     if (byId) return byId;
 
+    // External identity: a mirrored row can also be referenced by its
+    // provider-side id (sanitized account nickname).
+    const byExternalRow = this.characters.findByExternalIdAny(raw) ||
+      this.characters.findByExternalIdAny(sanitizeExternalId(raw));
+    if (byExternalRow && (byExternalRow.externalId === raw ||
+      byExternalRow.externalId === sanitizeExternalId(raw))) {
+      return byExternalRow;
+    }
+
     const wanted = raw.toLowerCase();
     const fullName = (c: Character): string => `${c.firstName} ${c.lastName}`.trim().toLowerCase();
     const swappedName = (c: Character): string => `${c.lastName} ${c.firstName}`.trim().toLowerCase();
@@ -273,6 +401,45 @@ export class CaseService {
     );
     if (partial.length === 1) return partial[0];
     if (partial.length > 1) throw this.ambiguousNameError(partial);
+
+    // External provider tier: the person may exist only in the character
+    // provider (never linked/mirrored yet). Mirror the match and use its
+    // discipline row; never insert raw provider text into FK columns.
+    const provider = getActiveCharacterProvider();
+    if (provider) {
+      const mirror = (ext: ExternalCharacter): Character => {
+        const mirrored = new CharacterService(this.db).mirrorExternal(ext);
+        if (!mirrored) throw new Error(`${label} character not found`);
+        return mirrored;
+      };
+      const byExternalId = provider.readByExternalId(raw);
+      if (byExternalId) return mirror(byExternalId);
+
+      const all = provider.listAll(500);
+      const extFull = (e: ExternalCharacter): string => `${e.firstName} ${e.lastName}`.trim().toLowerCase();
+      const extSwapped = (e: ExternalCharacter): string => `${e.lastName} ${e.firstName}`.trim().toLowerCase();
+      const asCharacter = (e: ExternalCharacter): Character =>
+        ({ firstName: e.firstName, lastName: e.lastName } as Character);
+
+      const exactExt = all.filter(e =>
+        extFull(e) === wanted || extSwapped(e) === wanted ||
+        e.firstName.toLowerCase() === wanted || e.lastName.toLowerCase() === wanted
+      );
+      if (exactExt.length === 1) return mirror(exactExt[0]);
+      if (exactExt.length > 1) {
+        const fullExactExt = exactExt.filter(e => extFull(e) === wanted || extSwapped(e) === wanted);
+        if (fullExactExt.length === 1) return mirror(fullExactExt[0]);
+        throw this.ambiguousNameError(exactExt.map(asCharacter));
+      }
+
+      const partialExt = all.filter(e =>
+        extFull(e).includes(wanted) || extSwapped(e).includes(wanted) ||
+        e.firstName.toLowerCase().includes(wanted) || e.lastName.toLowerCase().includes(wanted)
+      );
+      if (partialExt.length === 1) return mirror(partialExt[0]);
+      if (partialExt.length > 1) throw this.ambiguousNameError(partialExt.map(asCharacter));
+    }
+
     throw new Error(`${label} character not found`);
   }
 

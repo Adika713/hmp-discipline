@@ -15,14 +15,16 @@ export class CharacterRepository {
     const timestamp = now();
 
     const stmt = db.prepare(`
-      INSERT INTO characters (id, server_id, account_id, first_name, last_name, house, year, blood_status, wand_wood, wand_core, wand_length, patronus, bio, avatar_url, is_active, created_at, updated_at, created_by)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO characters (id, server_id, account_id, character_provider, external_id, first_name, last_name, house, year, blood_status, wand_wood, wand_core, wand_length, patronus, bio, avatar_url, is_active, created_at, updated_at, created_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     stmt.run(
       id,
       character.serverId,
       character.accountId,
+      character.characterProvider ?? null,
+      character.externalId ?? null,
       character.firstName,
       character.lastName,
       character.house,
@@ -61,6 +63,18 @@ export class CharacterRepository {
     return rows.map(row => this.mapRow(row));
   }
 
+  findByExternal(provider: string, externalId: string): Character | null {
+    const db = this.db.getConnection();
+    const row = db.prepare('SELECT * FROM characters WHERE character_provider = ? AND external_id = ?').get(provider, externalId) as any;
+    return row ? this.mapRow(row) : null;
+  }
+
+  findByExternalIdAny(externalId: string): Character | null {
+    const db = this.db.getConnection();
+    const row = db.prepare('SELECT * FROM characters WHERE external_id = ? ORDER BY created_at ASC LIMIT 1').get(externalId) as any;
+    return row ? this.mapRow(row) : null;
+  }
+
   findAll(activeOnly: boolean = true, limit: number = 100, offset: number = 0): Character[] {
     const db = this.db.getConnection();
     let query = 'SELECT * FROM characters';
@@ -94,7 +108,8 @@ export class CharacterRepository {
 
     const allowedFields = [
       'firstName', 'lastName', 'house', 'year', 'bloodStatus', 'wandWood',
-      'wandCore', 'wandLength', 'patronus', 'bio', 'avatarUrl', 'isActive', 'accountId'
+      'wandCore', 'wandLength', 'patronus', 'bio', 'avatarUrl', 'isActive', 'accountId',
+      'serverId', 'characterProvider', 'externalId'
     ];
 
     const setClause: string[] = [];
@@ -143,6 +158,8 @@ export class CharacterRepository {
       id: row.id,
       serverId: row.server_id,
       accountId: row.account_id,
+      characterProvider: row.character_provider ?? null,
+      externalId: row.external_id ?? null,
       firstName: row.first_name,
       lastName: row.last_name,
       house: row.house,

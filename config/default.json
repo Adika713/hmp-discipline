@@ -13,6 +13,7 @@
   "locale": "hu",
   "serverAdmins": [],
   "serverAdminGroups": [],
+  "characterProvider": "auto",
   "ui": {
     "enabled": true,
     "defaultPage": "dashboard",

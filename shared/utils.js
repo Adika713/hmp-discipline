@@ -143,6 +143,7 @@ function getDefaultConfig() {
         locale: 'hu',
         serverAdmins: [],
         serverAdminGroups: [],
+        characterProvider: 'auto',
         broadcast: {
             enabled: true
         },
