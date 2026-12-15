@@ -1075,12 +1075,6 @@
         border-radius: 16px 16px 0 0;
         max-height: 50vh;
         z-index: 100;
-        transform: translateY(100%);
-        transition: transform 0.3s ease;
-      }
-
-      .sidebar.open {
-        transform: translateY(0);
       }
 
       .sidebar::before {
@@ -1133,31 +1127,16 @@
     .delay-4 { animation-delay: 0.2s; }
     .delay-5 { animation-delay: 0.25s; }
 
-    /* Settings panel (opened from the header hamburger) */
-    .settings-panel {
-      position: fixed;
-      top: 72px;
-      right: 12px;
-      width: 340px;
-      max-width: calc(100vw - 24px);
-      max-height: calc(100vh - 96px);
-      overflow-y: auto;
-      background: var(--parchment);
-      border: 2px solid var(--border);
-      border-radius: 12px;
-      box-shadow: 0 12px 32px rgba(0,0,0,0.35);
-      z-index: 1500;
-      padding: 1rem 1.25rem 1.25rem;
+    /* Settings page (sidebar tab, regular content page) */
+    .settings-page { display: flex; flex-direction: column; gap: 1.25rem; max-width: 640px; }
+    .settings-card {
+      background: var(--input-bg); border: 1px solid var(--border); border-radius: 12px;
+      padding: 1.25rem;
     }
-    .settings-panel.hidden { display: none !important; }
-    .settings-header {
-      display: flex; align-items: center; justify-content: space-between;
-      border-bottom: 1px solid var(--border); padding-bottom: 0.5rem; margin-bottom: 1rem;
-    }
-    .settings-title { font-family: 'Cinzel', serif; font-size: 1.125rem; color: var(--gold); }
     .settings-section { margin-bottom: 1.25rem; }
+    .settings-section:last-child { margin-bottom: 0; }
     .settings-section-title {
-      font-family: 'Cinzel', serif; font-weight: 600; color: var(--gold); margin-bottom: 0.5rem;
+      font-family: 'Cinzel', serif; font-weight: 600; color: var(--gold); margin-bottom: 0.75rem;
     }
     .settings-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
     .admin-badge {
@@ -1226,13 +1205,6 @@
           <div class="user-avatar" id="userAvatar">?</div>
           <span id="userName">Betöltés...</span>
         </div>
-        <button class="btn-icon" id="sidebarToggle" aria-label="Toggle navigation">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <line x1="3" y1="12" x2="21" y2="12"></line>
-            <line x1="3" y1="6" x2="21" y2="6"></line>
-            <line x1="3" y1="18" x2="21" y2="18"></line>
-          </svg>
-        </button>
         <button class="btn-icon" id="uiCloseBtn" aria-label="Close window">&times;</button>
       </div>
     </header>
@@ -1303,6 +1275,18 @@
             <span data-i18n="nav_audit">Napló</span>
           </button>
         </div>
+        <div class="nav-section">
+          <div class="nav-section-title" data-i18n="nav_system">Rendszer</div>
+          <button class="nav-item" data-page="settings">
+            <span class="icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+              </svg>
+            </span>
+            <span data-i18n="nav_settings">Beállítások</span>
+          </button>
+        </div>
       </nav>
 
       <div class="content-area">
@@ -1340,46 +1324,6 @@
       </div>
     </div>
 
-    <div class="settings-panel hidden" id="settingsPanel">
-      <div class="settings-header">
-        <span class="settings-title" data-i18n="settings">Beállítások</span>
-        <button class="btn-icon" id="settingsClose" aria-label="Close settings">&times;</button>
-      </div>
-      <div class="settings-section">
-        <div class="settings-section-title" data-i18n="settings_language">Nyelv</div>
-        <div class="settings-row">
-          <label for="settingsLanguage" data-i18n="settings_language">Nyelv</label>
-          <select class="form-select" id="settingsLanguage" style="width:160px;">
-            <option value="hu" data-i18n="lang_hungarian">Magyar</option>
-            <option value="en" data-i18n="lang_english">Angol</option>
-          </select>
-        </div>
-      </div>
-      <div class="settings-section">
-        <div class="settings-section-title" data-i18n="settings_notifications">Értesítések</div>
-        <label class="settings-row" style="cursor:pointer;">
-          <span data-i18n="settings_notifications">Értesítések</span>
-          <input type="checkbox" id="settingsNotifications" checked>
-        </label>
-      </div>
-      <div class="settings-section">
-        <div class="settings-section-title" data-i18n="settings_my_character">Saját karakterem</div>
-        <div id="settingsMyCharacter" style="margin-bottom:0.5rem; color:var(--ink-light);">—</div>
-        <button class="btn btn-secondary" id="settingsMyCharacterBtn" type="button"><span data-i18n="settings_my_character">Saját karakterem</span></button>
-      </div>
-      <div class="settings-section">
-        <div class="settings-section-title" data-i18n="settings_about">Névjegy</div>
-        <div class="settings-row">
-          <span data-i18n="settings_version">Verzió</span>
-          <span id="settingsVersion">1.1.0</span>
-        </div>
-        <div class="settings-row" id="settingsAdminRow" style="margin-top:0.5rem; display:none;">
-          <span data-i18n="settings_admin_badge">Admin</span>
-          <span class="admin-badge" data-i18n="settings_admin_badge">Admin</span>
-        </div>
-      </div>
-    </div>
-
     <div class="notification-container" id="notificationContainer"></div>
 
     <div class="loading-overlay" id="loadingOverlay">
@@ -1395,8 +1339,8 @@
     // Hungarian strings are embedded as the default (config locale "hu").
     // When the server config locale is "en", characters:me delivers the
     // English dictionary and applyStrings() switches every label.
-    const HU_STRINGS = {"insufficient_permissions":"Nincs megfelelő jogosultságod","character_not_found":"Karakter nem található","case_not_found":"Ügy nem található","server_not_ready":"A szerver még nem állt készen","reporter_not_found":"A bejelentő karakter nem található","subject_not_found":"Az érintett karakter nem található","assignee_not_found":"A felelősként kijelölt karakter nem található","subject_required":"Az érintett karakter megadása kötelező","ambiguous_character":"Több karakter is megfelel ennek a névnek ({names}). Kérlek, add meg a teljes nevet vagy a karakter-azonosítót.","invalid_character_reference":"Érvénytelen karakterhivatkozás - ellenőrizd az érintett és a felelős azonosítóját","invalid_assignee_reference":"Érvénytelen karakterhivatkozás - ellenőrizd a felelős azonosítóját","invalid_character_reference_generic":"Érvénytelen karakterhivatkozás - ellenőrizd a karakter-azonosítót","title_required":"Az ügy címe kötelező","title_too_long":"Az ügy címe legfeljebb {max} karakter lehet","description_required":"Az ügy leírása kötelező","description_too_long":"Az ügy leírása legfeljebb {max} karakter lehet","case_type_invalid":"Érvényes ügytípus megadása kötelező","witness_required":"A tanúvallomás szövege kötelező","witness_too_long":"A tanúvallomás legfeljebb {max} karakter lehet","case_id_required":"Ügyazonosító megadása kötelező","witness_character_required":"A tanú karakterazonosítója kötelező","first_name_required":"Keresztnév megadása kötelező","first_name_too_long":"A keresztnév legfeljebb {max} karakter lehet","last_name_required":"Vezetéknév megadása kötelező","last_name_too_long":"A vezetéknév legfeljebb {max} karakter lehet","bio_too_long":"Az életrajz legfeljebb {max} karakter lehet","internal_error":"Belső hiba: {message}","unknown_action":"Ismeretlen művelet: {action}","case_created":"Ügy létrehozva","case_created_successfully":"Ügy sikeresen létrehozva","case_updated":"Ügy frissítve","case_updated_successfully":"Ügy sikeresen frissítve","case_assigned":"Ügy hozzárendelve","case_assigned_successfully":"Ügy sikeresen hozzárendelve","case_closed":"Ügy lezárva","case_closed_successfully":"Ügy sikeresen lezárva","witness_submitted":"Tanúvallomás elküldve","witness_statement_submitted":"Tanúvallomás elküldve","permission_granted":"Jogosultság megadva","permission_revoked":"Jogosultság visszavonva","role_assigned":"Szerepkör kiosztva","role_revoked":"Szerepkör visszavonva","administrator_role_granted":"Adminisztrátor szerepkör megadva","provisioning_failed":"A provisionálás sikertelen","provision_already_used":"Ezt a provisionálási titkot már felhasználták","failed_create_case":"Nem sikerült létrehozni az ügyet","failed_update_case":"Nem sikerült frissíteni az ügyet","failed_assign_case":"Nem sikerült hozzárendelni az ügyet","failed_close_case":"Nem sikerült lezárni az ügyet","failed_submit_witness":"Nem sikerült elküldeni a tanúvallomást","failed_submit_witness_statement":"Nem sikerült elküldeni a tanúvallomást","failed_register_character":"Nem sikerült regisztrálni a karaktert","character_registered":"Karakter sikeresen regisztrálva","failed_list_cases":"Nem sikerült betölteni az ügyeket","failed_load_case":"Nem sikerült betölteni az ügyet","failed_list_witnesses":"Nem sikerült betölteni a tanúvallomásokat","failed_load_character":"Nem sikerült betölteni a karaktert","failed_load_audit":"Nem sikerült betölteni a naplót","chat_link_failed":"Sikertelen: a karakter nem található - részletek a szerver naplójában","chat_linked":"Összekapcsolt karakter: {name} ({id}) szerepkörök: {roles}","chat_no_roles":"nincs","chat_provision_created":"Admin provisionálási titok: {secret} (24 órán belül lejár)","chat_provision_create_failed":"Sikertelen: nem sikerült létrehozni a provisionálási titkot (lásd a szerver naplóját)","chat_provision_no_character":"Sikertelen: a karakter nem található - várj egy kicsit a csatlakozás után, majd próbáld újra","chat_provision_denied":"Sikertelen: nincs jogosultságod provisionálási titok létrehozásához","chat_provision_failed":"Sikertelen: a provisionálás nem sikerült","chat_provision_failed_with_error":"Sikertelen: {error}","chat_provision_usage":"Használat: /discipline provision <titok> (titok létrehozása: /discipline provision create)","chat_cases_header":"Ügyek (összesen {total}):","chat_help_ui":"/discipline ui - Fegyelmi felület megnyitása","chat_help_cases":"/discipline cases list - Legutóbbi ügyek listázása","chat_help_provision_create":"/discipline provision create - Admin provisionálási titok létrehozása","chat_help_provision":"/discipline provision <titok> - Provisionálási titok felhasználása","chat_help_link":"/discipline link - Saját fegyelmi karakter összekapcsolása (vagy megjelenítése)","app_title":"Hogwarts Fegyelmi Rendszer","app_subtitle":"Mágiaügyi Minisztérium • Mágiai Rendészeti Főosztály","loading":"Betöltés...","loading_short":"Betöltés","unknown":"Ismeretlen","nav_toggle":"Navigáció váltása","close_window":"Ablak bezárása","nav_main":"Főmenü","nav_dashboard":"Vezérlőpult","nav_cases":"Ügyek","nav_witnesses":"Tanúk","nav_characters_section":"Karakterek","nav_characters":"Karakterek","nav_administration":"Adminisztráció","nav_audit":"Napló","welcome_title":"Üdvözöl a Fegyelmi Rendszer","welcome_text":"Ügyek, tanúvallomások és karakterrekordok kezelése a Roxfort Boszorkány- és Varázslóképző Iskolában.","error_title":"Hiba","success_title":"Siker","info_title":"Információ","stat_total_cases":"Összes ügy","stat_open_cases":"Nyitott ügyek","stat_my_cases":"Saját ügyeim","stat_characters":"Karakterek","recent_cases":"Legutóbbi ügyek","th_case_number":"Ügyszám","th_title":"Cím","th_type":"Típus","th_status":"Állapot","th_priority":"Súlyosság","th_date":"Dátum","th_subject":"Érintett","th_assigned":"Felelős","th_actions":"Műveletek","th_name":"Név","th_house":"Ház","th_year":"Évfolyam","th_roles":"Szerepkörök","th_time":"Időpont","th_action":"Művelet","th_actor":"Végrehajtó","th_target":"Cél","th_details":"Részletek","no_cases_found":"Nem található ügy","no_characters_found":"Nem található karakter","no_audit_entries":"Nincs naplóbejegyzés","view_all_cases":"Összes ügy megtekintése","previous":"Előző","next":"Következő","page_of":"{page}. oldal / {totalPages} ({total} összesen)","failed_dashboard_title":"Nem sikerült betölteni a vezérlőpultot","failed_dashboard_text":"Kérlek, próbáld újra egy pillanat múlva.","failed_load_dashboard_data":"Nem sikerült betölteni a vezérlőpult adatait","failed_load_dashboard":"Nem sikerült betölteni a vezérlőpultot","failed_load_cases_title":"Nem sikerült betölteni az ügyeket","failed_load_cases":"Nem sikerült betölteni az ügyeket","failed_load_characters_title":"Nem sikerült betölteni a karaktereket","failed_load_characters":"Nem sikerült betölteni a karaktereket","failed_load_audit_title":"Nem sikerült betölteni a naplót","failed_load_witnesses":"Nem sikerült betölteni a tanúvallomásokat","active":"Aktív","inactive":"Inaktív","role_student_default":"Diák","search_characters_placeholder":"Karakterek keresése...","select_case":"Ügy kiválasztása","choose_case":"Válassz ügyet...","witness_select_title":"Válassz ügyet","witness_select_text":"Válassz ügyet a legördülő listából a tanúvallomások megtekintéséhez és kezeléséhez.","no_witness_statements_title":"Nincsenek tanúvallomások","no_witness_statements_text":"Ehhez az ügyhöz még nem küldtek be tanúvallomást.","no_witness_yet":"Még nincsenek tanúvallomások","verified":"Ellenőrizve","verified_at":"Ellenőrizve: {time}","disputed":"Vitatható","case_details":"Ügy részletei","actions":"Műveletek","description":"Leírás","evidence":"Bizonyítékok","witness_statements":"Tanúvallomások","meta_type":"Típus","meta_status":"Állapot","meta_priority":"Súlyosság","meta_reported":"Bejelentve","label_case_number":"Ügyszám","label_subject":"Érintett","label_reporter":"Bejelentő","label_assignee":"Felelős","label_incident_date":"Esemény dátuma","label_location":"Helyszín","label_confidential":"Bizalmas","label_closed":"Lezárva","label_closed_by":"Lezárta","label_reason":"Indoklás","not_specified":"Nincs megadva","yes":"Igen","no":"Nem","submitted_by":"Beküldte: {name}","verified_suffix":"Ellenőrizve","close_case":"Ügy lezárása","assign":"Hozzárendelés","edit":"Szerkesztés","add_witness":"Tanú hozzáadása","failed_load_case_title":"Nem sikerült betölteni az ügyet","create_case_title":"Új ügy létrehozása","edit_case_title":"Ügy szerkesztése","assign_case_title":"Ügy hozzárendelése","close_case_title":"Ügy lezárása","add_witness_title":"Tanúvallomás hozzáadása","character_profile_title":"Karakterprofil","cancel":"Mégse","save_changes":"Módosítások mentése","create_case_btn":"Ügy létrehozása","assign_btn":"Hozzárendelés","close_case_btn":"Ügy lezárása","submit_statement_btn":"Vallomás beküldése","close_btn":"Bezárás","new_case":"Új ügy","form_title":"Cím","form_title_placeholder":"Rövid ügynév","form_description":"Leírás","form_description_placeholder":"Az eset részletes leírása","form_case_type":"Ügytípus","form_select_type":"Válassz típust","form_priority":"Súlyosság","form_subject":"Érintett karakter (azonosító vagy név)","form_subject_placeholder":"Karakter-azonosító vagy név, pl. Harry Potter","form_incident_date":"Esemény dátuma","form_location":"Helyszín","form_location_placeholder":"Hol történt?","form_confidential":"Bizalmas ügy","form_status":"Állapot","form_assign_to":"Felelős (karakter-azonosító vagy név)","form_assign_placeholder":"Hagyd üresen a kijelölés törléséhez","form_closure_reason":"Lezárás indoklása","form_closure_reason_placeholder":"Indokold meg az ügy lezárását","form_your_statement":"A vallomásod","form_statement_placeholder":"Írd le, amit láttál...","type_academic_misconduct":"Tanulmányi vétség","type_behavioral":"Viselkedési vétség","type_curfew_violation":"Kijárási tilalom megszegése","type_forbidden_magic":"Tiltott mágia használata","type_harassment":"Zaklatás","type_property_damage":"Tulajdonrongálás","type_restricted_area":"Korlátozott területre belépés","type_substance":"Szerhasználat","type_theft":"Lopás","type_unspecified":"Nincs megadva","type_other":"Egyéb","prio_1":"Alacsony (1)","prio_2":"Normál (2)","prio_3":"Magas (3)","prio_4":"Kritikus (4)","prio_5":"Sürgős (5)","status_open":"Nyitott","status_under_review":"Felülvizsgálat alatt","status_investigating":"Kivizsgálás alatt","status_hearing_scheduled":"Tárgyalás kitűzve","status_hearing_complete":"Tárgyalás lezárva","status_closed":"Lezárt","status_appealed":"Fellebbezés alatt","status_archived":"Archivált","status_pending":"Függőben","status_verified":"Ellenőrizve","status_disputed":"Vitatható","status_retracted":"Visszavonva","profile_house":"Ház","profile_house_not_sorted":"Nincs házba sorolva","profile_year":"Évfolyam","profile_blood_status":"Vérállapot","profile_status":"Állapot","profile_wand":"Pálca","profile_patronus":"Patrónus","profile_biography":"Életrajz","view_title_attr":"Megtekintés","edit_title_attr":"Szerkesztés","toast_case_created":"Ügy sikeresen létrehozva","toast_case_updated":"Ügy frissítve","toast_case_assigned":"Ügy hozzárendelve","toast_case_closed":"Ügy lezárva","toast_witness_submitted":"Tanúvallomás elküldve","toast_assignment_changed":"Az ügy hozzárendelése megváltozott","toast_could_not_load_profile":"Nem sikerült betölteni a karakterprofilodat","toast_request_timeout":"Időtúllépés a kérésnél","just_now":"Épp most","minutes_ago":"{n} perce","hours_ago":"{n} órája","days_ago":"{n} napja","no_permission_page":"Nincs jogosultságod ennek az oldalnak a megtekintéséhez.","settings":"Beállítások","settings_language":"Nyelv","lang_hungarian":"Magyar","lang_english":"Angol","settings_my_character":"Karakterem","settings_notifications":"Értesítések (felugró üzenetek)","settings_about":"Névjegy","settings_version":"Verzió","settings_admin_badge":"Admin","filter_search_placeholder":"Keresés cím, leírás vagy név alapján…","filter_severity":"Súlyosság","filter_assigned_placeholder":"Felelős (név vagy azonosító)…","filter_date_from":"Dátumtól","filter_date_to":"Dátumig","filter_sort":"Rendezés","sort_created_desc":"Legújabb elöl","sort_created_asc":"Legrégebbi elöl","sort_updated_desc":"Frissítve legutóbb","sort_severity_desc":"Súlyosság szerint","sort_status":"Státusz szerint","filter_all":"Mind","filter_clear_all":"Összes törlése","filter_no_results":"Nincs találat a megadott szűrőkkel.","filter_clear":"Szűrők törlése","filter_active":"Aktív szűrők:","dash_pending":"Függő döntések","dash_by_status":"Státusz szerint","dash_no_pending":"Nincs függő ügy.","timeline_title":"Ügytörténet","timeline_no_history":"Még nincs előzmény.","timeline_system":"Rendszer","tl_case_created":"Ügy létrehozva","tl_case_updated":"Ügy módosítva","tl_status_changed":"Státusz: {status}","tl_case_assigned":"Felelős kijelölve: {name}","tl_case_closed":"Ügy lezárva","tl_case_deleted":"Ügy törölve","tl_witness_added":"Tanúvallomás: {name}","tl_witness_updated":"Tanúvallomás módosítva","tl_witness_verified":"Tanúvallomás ellenőrizve","tl_witness_disputed":"Tanúvallomás vitatva","tl_witness_retracted":"Tanúvallomás visszavonva","tl_witness_deleted":"Tanúvallomás törölve","repeat_offender":"Visszaeső","dossier_total_cases":"Összes ügy","dossier_open_cases":"Nyitott ügyek","dossier_last_30d":"Utolsó 30 nap","dossier_last_case":"Utolsó ügy","dossier_recent_cases":"Legutóbbi ügyek","witness_search_placeholder":"Ügy keresése (szám, cím, érintett)…"};
-    const EN_STRINGS = {"insufficient_permissions":"Insufficient permissions","character_not_found":"Character not found","case_not_found":"Case not found","server_not_ready":"Server not ready","reporter_not_found":"Reporter character not found","subject_not_found":"Subject character not found","assignee_not_found":"Assignee character not found","subject_required":"Subject character is required","ambiguous_character":"Multiple characters match that name ({names}). Please use the full name or the character ID.","invalid_character_reference":"Invalid character reference - check subject and assignee character IDs","invalid_assignee_reference":"Invalid character reference - check assignee character ID","invalid_character_reference_generic":"Invalid character reference - check the character ID","title_required":"Case title is required","title_too_long":"Case title must be {max} characters or less","description_required":"Case description is required","description_too_long":"Case description must be {max} characters or less","case_type_invalid":"Valid case type is required","witness_required":"Witness statement is required","witness_too_long":"Witness statement must be {max} characters or less","case_id_required":"Case ID is required","witness_character_required":"Witness character ID is required","first_name_required":"First name is required","first_name_too_long":"First name must be {max} characters or less","last_name_required":"Last name is required","last_name_too_long":"Last name must be {max} characters or less","bio_too_long":"Bio must be {max} characters or less","internal_error":"Internal error: {message}","unknown_action":"Unknown action: {action}","case_created":"Case created","case_created_successfully":"Case created successfully","case_updated":"Case updated","case_updated_successfully":"Case updated successfully","case_assigned":"Case assigned","case_assigned_successfully":"Case assigned successfully","case_closed":"Case closed","case_closed_successfully":"Case closed successfully","witness_submitted":"Witness submitted","witness_statement_submitted":"Witness statement submitted","permission_granted":"Permission granted","permission_revoked":"Permission revoked","role_assigned":"Role assigned","role_revoked":"Role revoked","administrator_role_granted":"Administrator role granted","provisioning_failed":"Provisioning failed","provision_already_used":"Provisioning secret already used","failed_create_case":"Failed to create case","failed_update_case":"Failed to update case","failed_assign_case":"Failed to assign case","failed_close_case":"Failed to close case","failed_submit_witness":"Failed to submit witness","failed_submit_witness_statement":"Failed to submit witness statement","failed_register_character":"Failed to register character","character_registered":"Character registered successfully","failed_list_cases":"Failed to list cases","failed_load_case":"Failed to load case","failed_list_witnesses":"Failed to list witnesses","failed_load_character":"Failed to load character","failed_load_audit":"Failed to load audit log","chat_link_failed":"Failed: Character not found - see server log","chat_linked":"Linked character: {name} ({id}) roles: {roles}","chat_no_roles":"none","chat_provision_created":"Admin provisioning secret: {secret} (expires in 24h)","chat_provision_create_failed":"Failed: could not create provisioning secret (see server log)","chat_provision_no_character":"Failed: Character not found - wait a moment after joining, then try again","chat_provision_denied":"Failed: insufficient permissions to create provisioning secrets","chat_provision_failed":"Failed: provisioning failed","chat_provision_failed_with_error":"Failed: {error}","chat_provision_usage":"Usage: /discipline provision <secret> (create one with /discipline provision create)","chat_cases_header":"Cases ({total} total):","chat_help_ui":"/discipline ui - Open disciplinary UI","chat_help_cases":"/discipline cases list - List recent cases","chat_help_provision_create":"/discipline provision create - Create admin provisioning secret","chat_help_provision":"/discipline provision <secret> - Use provisioning secret","chat_help_link":"/discipline link - Link (or show) your discipline character","app_title":"Hogwarts Disciplinary System","app_subtitle":"Ministry of Magic • Department of Magical Law Enforcement","loading":"Loading...","loading_short":"Loading","unknown":"Unknown","nav_toggle":"Toggle navigation","close_window":"Close window","nav_main":"Main","nav_dashboard":"Dashboard","nav_cases":"Cases","nav_witnesses":"Witnesses","nav_characters_section":"Characters","nav_characters":"Characters","nav_administration":"Administration","nav_audit":"Audit Log","welcome_title":"Welcome to the Disciplinary System","welcome_text":"Manage cases, witnesses, and character records for Hogwarts School of Witchcraft and Wizardry.","error_title":"Error","success_title":"Success","info_title":"Info","stat_total_cases":"Total Cases","stat_open_cases":"Open Cases","stat_my_cases":"My Cases","stat_characters":"Characters","recent_cases":"Recent Cases","th_case_number":"Case #","th_title":"Title","th_type":"Type","th_status":"Status","th_priority":"Priority","th_date":"Date","th_subject":"Subject","th_assigned":"Assigned","th_actions":"Actions","th_name":"Name","th_house":"House","th_year":"Year","th_roles":"Roles","th_time":"Time","th_action":"Action","th_actor":"Actor","th_target":"Target","th_details":"Details","no_cases_found":"No cases found","no_characters_found":"No characters found","no_audit_entries":"No audit entries found","view_all_cases":"View All Cases","previous":"Previous","next":"Next","page_of":"Page {page} of {totalPages} ({total} total)","failed_dashboard_title":"Failed to load dashboard","failed_dashboard_text":"Please try again in a moment.","failed_load_dashboard_data":"Failed to load dashboard data","failed_load_dashboard":"Failed to load dashboard","failed_load_cases_title":"Failed to load cases","failed_load_cases":"Failed to load cases","failed_load_characters_title":"Failed to load characters","failed_load_characters":"Failed to load characters","failed_load_audit_title":"Failed to load audit log","failed_load_witnesses":"Failed to load witnesses","active":"Active","inactive":"Inactive","role_student_default":"Student","search_characters_placeholder":"Search characters...","select_case":"Select Case","choose_case":"Choose a case...","witness_select_title":"Select a Case","witness_select_text":"Choose a case from the dropdown to view and manage witness statements.","no_witness_statements_title":"No Witness Statements","no_witness_statements_text":"No witness statements have been submitted for this case yet.","no_witness_yet":"No witness statements yet","verified":"Verified","verified_at":"Verified {time}","disputed":"Disputed","case_details":"Case Details","actions":"Actions","description":"Description","evidence":"Evidence","witness_statements":"Witness Statements","meta_type":"Type","meta_status":"Status","meta_priority":"Priority","meta_reported":"Reported","label_case_number":"Case Number","label_subject":"Subject","label_reporter":"Reporter","label_assignee":"Assigned To","label_incident_date":"Incident Date","label_location":"Location","label_confidential":"Confidential","label_closed":"Closed","label_closed_by":"Closed By","label_reason":"Reason","not_specified":"Not specified","yes":"Yes","no":"No","submitted_by":"Submitted by {name}","verified_suffix":"Verified","close_case":"Close Case","assign":"Assign","edit":"Edit","add_witness":"Add Witness","failed_load_case_title":"Failed to load case","create_case_title":"Create New Case","edit_case_title":"Edit Case","assign_case_title":"Assign Case","close_case_title":"Close Case","add_witness_title":"Add Witness Statement","character_profile_title":"Character Profile","cancel":"Cancel","save_changes":"Save Changes","create_case_btn":"Create Case","assign_btn":"Assign","close_case_btn":"Close Case","submit_statement_btn":"Submit Statement","close_btn":"Close","new_case":"New Case","form_title":"Title","form_title_placeholder":"Brief case title","form_description":"Description","form_description_placeholder":"Detailed description of the incident","form_case_type":"Case Type","form_select_type":"Select type","form_priority":"Priority","form_subject":"Subject Character (ID or name)","form_subject_placeholder":"Character ID or name, e.g. Harry Potter","form_incident_date":"Incident Date","form_location":"Location","form_location_placeholder":"Where did it happen?","form_confidential":"Confidential Case","form_status":"Status","form_assign_to":"Assign To (Character ID or name)","form_assign_placeholder":"Leave empty to unassign","form_closure_reason":"Closure Reason","form_closure_reason_placeholder":"Explain why this case is being closed","form_your_statement":"Your Statement","form_statement_placeholder":"Describe what you witnessed...","type_academic_misconduct":"Academic Misconduct","type_behavioral":"Behavioral","type_curfew_violation":"Curfew Violation","type_forbidden_magic":"Forbidden Magic","type_harassment":"Harassment","type_property_damage":"Property Damage","type_restricted_area":"Restricted Area","type_substance":"Substance","type_theft":"Theft","type_unspecified":"Unspecified","type_other":"Other","prio_1":"Low (1)","prio_2":"Normal (2)","prio_3":"High (3)","prio_4":"Critical (4)","prio_5":"Emergency (5)","status_open":"Open","status_under_review":"Under Review","status_investigating":"Investigating","status_hearing_scheduled":"Hearing Scheduled","status_hearing_complete":"Hearing Complete","status_closed":"Closed","status_appealed":"Appealed","status_archived":"Archived","status_pending":"Pending","status_verified":"Verified","status_disputed":"Disputed","status_retracted":"Retracted","profile_house":"House","profile_house_not_sorted":"Not sorted","profile_year":"Year","profile_blood_status":"Blood Status","profile_status":"Status","profile_wand":"Wand","profile_patronus":"Patronus","profile_biography":"Biography","view_title_attr":"View","edit_title_attr":"Edit","toast_case_created":"Case created successfully","toast_case_updated":"Case updated","toast_case_assigned":"Case assigned","toast_case_closed":"Case closed","toast_witness_submitted":"Witness statement submitted","toast_assignment_changed":"Case assignment changed","toast_could_not_load_profile":"Could not load your character profile","toast_request_timeout":"Request timeout","just_now":"Just now","minutes_ago":"{n}m ago","hours_ago":"{n}h ago","days_ago":"{n}d ago","no_permission_page":"You do not have permission to view this page.","settings":"Settings","settings_language":"Language","lang_hungarian":"Hungarian","lang_english":"English","settings_my_character":"My character","settings_notifications":"Notifications (toasts)","settings_about":"About","settings_version":"Version","settings_admin_badge":"Admin","filter_search_placeholder":"Search by title, description or name…","filter_severity":"Severity","filter_assigned_placeholder":"Assignee (name or ID)…","filter_date_from":"From date","filter_date_to":"To date","filter_sort":"Sort","sort_created_desc":"Newest first","sort_created_asc":"Oldest first","sort_updated_desc":"Recently updated","sort_severity_desc":"By severity","sort_status":"By status","filter_all":"All","filter_clear_all":"Clear all","filter_no_results":"No cases match the current filters.","filter_clear":"Clear filters","filter_active":"Active filters:","dash_pending":"Pending decisions","dash_by_status":"By status","dash_no_pending":"No pending decisions.","timeline_title":"Case history","timeline_no_history":"No history yet.","timeline_system":"System","tl_case_created":"Case created","tl_case_updated":"Case updated","tl_status_changed":"Status changed to {status}","tl_case_assigned":"Assigned to {name}","tl_case_closed":"Case closed","tl_case_deleted":"Case deleted","tl_witness_added":"Witness statement by {name}","tl_witness_updated":"Witness statement updated","tl_witness_verified":"Witness statement verified","tl_witness_disputed":"Witness statement disputed","tl_witness_retracted":"Witness statement retracted","tl_witness_deleted":"Witness statement deleted","repeat_offender":"Repeat offender","dossier_total_cases":"Total cases","dossier_open_cases":"Open cases","dossier_last_30d":"Last 30 days","dossier_last_case":"Last case","dossier_recent_cases":"Recent cases","witness_search_placeholder":"Search cases (number, title, subject)…"};
+    const HU_STRINGS = {"insufficient_permissions":"Nincs megfelelő jogosultságod","character_not_found":"Karakter nem található","case_not_found":"Ügy nem található","server_not_ready":"A szerver még nem állt készen","reporter_not_found":"A bejelentő karakter nem található","subject_not_found":"Az érintett karakter nem található","assignee_not_found":"A felelősként kijelölt karakter nem található","subject_required":"Az érintett karakter megadása kötelező","ambiguous_character":"Több karakter is megfelel ennek a névnek ({names}). Kérlek, add meg a teljes nevet vagy a karakter-azonosítót.","invalid_character_reference":"Érvénytelen karakterhivatkozás - ellenőrizd az érintett és a felelős azonosítóját","invalid_assignee_reference":"Érvénytelen karakterhivatkozás - ellenőrizd a felelős azonosítóját","invalid_character_reference_generic":"Érvénytelen karakterhivatkozás - ellenőrizd a karakter-azonosítót","title_required":"Az ügy címe kötelező","title_too_long":"Az ügy címe legfeljebb {max} karakter lehet","description_required":"Az ügy leírása kötelező","description_too_long":"Az ügy leírása legfeljebb {max} karakter lehet","case_type_invalid":"Érvényes ügytípus megadása kötelező","witness_required":"A tanúvallomás szövege kötelező","witness_too_long":"A tanúvallomás legfeljebb {max} karakter lehet","case_id_required":"Ügyazonosító megadása kötelező","witness_character_required":"A tanú karakterazonosítója kötelező","first_name_required":"Keresztnév megadása kötelező","first_name_too_long":"A keresztnév legfeljebb {max} karakter lehet","last_name_required":"Vezetéknév megadása kötelező","last_name_too_long":"A vezetéknév legfeljebb {max} karakter lehet","bio_too_long":"Az életrajz legfeljebb {max} karakter lehet","internal_error":"Belső hiba: {message}","unknown_action":"Ismeretlen művelet: {action}","case_created":"Ügy létrehozva","case_created_successfully":"Ügy sikeresen létrehozva","case_updated":"Ügy frissítve","case_updated_successfully":"Ügy sikeresen frissítve","case_assigned":"Ügy hozzárendelve","case_assigned_successfully":"Ügy sikeresen hozzárendelve","case_closed":"Ügy lezárva","case_closed_successfully":"Ügy sikeresen lezárva","witness_submitted":"Tanúvallomás elküldve","witness_statement_submitted":"Tanúvallomás elküldve","permission_granted":"Jogosultság megadva","permission_revoked":"Jogosultság visszavonva","role_assigned":"Szerepkör kiosztva","role_revoked":"Szerepkör visszavonva","administrator_role_granted":"Adminisztrátor szerepkör megadva","provisioning_failed":"A provisionálás sikertelen","provision_already_used":"Ezt a provisionálási titkot már felhasználták","failed_create_case":"Nem sikerült létrehozni az ügyet","failed_update_case":"Nem sikerült frissíteni az ügyet","failed_assign_case":"Nem sikerült hozzárendelni az ügyet","failed_close_case":"Nem sikerült lezárni az ügyet","failed_submit_witness":"Nem sikerült elküldeni a tanúvallomást","failed_submit_witness_statement":"Nem sikerült elküldeni a tanúvallomást","failed_register_character":"Nem sikerült regisztrálni a karaktert","character_registered":"Karakter sikeresen regisztrálva","failed_list_cases":"Nem sikerült betölteni az ügyeket","failed_load_case":"Nem sikerült betölteni az ügyet","failed_list_witnesses":"Nem sikerült betölteni a tanúvallomásokat","failed_load_character":"Nem sikerült betölteni a karaktert","failed_load_audit":"Nem sikerült betölteni a naplót","chat_link_failed":"Sikertelen: a karakter nem található - részletek a szerver naplójában","chat_linked":"Összekapcsolt karakter: {name} ({id}) szerepkörök: {roles}","chat_no_roles":"nincs","chat_provision_created":"Admin provisionálási titok: {secret} (24 órán belül lejár)","chat_provision_create_failed":"Sikertelen: nem sikerült létrehozni a provisionálási titkot (lásd a szerver naplóját)","chat_provision_no_character":"Sikertelen: a karakter nem található - várj egy kicsit a csatlakozás után, majd próbáld újra","chat_provision_denied":"Sikertelen: nincs jogosultságod provisionálási titok létrehozásához","chat_provision_failed":"Sikertelen: a provisionálás nem sikerült","chat_provision_failed_with_error":"Sikertelen: {error}","chat_provision_usage":"Használat: /discipline provision <titok> (titok létrehozása: /discipline provision create)","chat_cases_header":"Ügyek (összesen {total}):","chat_help_ui":"/discipline ui - Fegyelmi felület megnyitása","chat_help_cases":"/discipline cases list - Legutóbbi ügyek listázása","chat_help_provision_create":"/discipline provision create - Admin provisionálási titok létrehozása","chat_help_provision":"/discipline provision <titok> - Provisionálási titok felhasználása","chat_help_link":"/discipline link - Saját fegyelmi karakter összekapcsolása (vagy megjelenítése)","app_title":"Hogwarts Fegyelmi Rendszer","app_subtitle":"Mágiaügyi Minisztérium • Mágiai Rendészeti Főosztály","loading":"Betöltés...","loading_short":"Betöltés","unknown":"Ismeretlen","close_window":"Ablak bezárása","nav_main":"Főmenü","nav_dashboard":"Vezérlőpult","nav_cases":"Ügyek","nav_witnesses":"Tanúk","nav_characters_section":"Karakterek","nav_characters":"Karakterek","nav_administration":"Adminisztráció","nav_audit":"Napló","nav_system":"Rendszer","nav_settings":"Beállítások","welcome_title":"Üdvözöl a Fegyelmi Rendszer","welcome_text":"Ügyek, tanúvallomások és karakterrekordok kezelése a Roxfort Boszorkány- és Varázslóképző Iskolában.","error_title":"Hiba","success_title":"Siker","info_title":"Információ","stat_total_cases":"Összes ügy","stat_open_cases":"Nyitott ügyek","stat_my_cases":"Saját ügyeim","stat_characters":"Karakterek","recent_cases":"Legutóbbi ügyek","th_case_number":"Ügyszám","th_title":"Cím","th_type":"Típus","th_status":"Állapot","th_priority":"Súlyosság","th_date":"Dátum","th_subject":"Érintett","th_assigned":"Felelős","th_actions":"Műveletek","th_name":"Név","th_house":"Ház","th_year":"Évfolyam","th_roles":"Szerepkörök","th_time":"Időpont","th_action":"Művelet","th_actor":"Végrehajtó","th_target":"Cél","th_details":"Részletek","no_cases_found":"Nem található ügy","no_characters_found":"Nem található karakter","no_audit_entries":"Nincs naplóbejegyzés","view_all_cases":"Összes ügy megtekintése","previous":"Előző","next":"Következő","page_of":"{page}. oldal / {totalPages} ({total} összesen)","failed_dashboard_title":"Nem sikerült betölteni a vezérlőpultot","failed_dashboard_text":"Kérlek, próbáld újra egy pillanat múlva.","failed_load_dashboard_data":"Nem sikerült betölteni a vezérlőpult adatait","failed_load_dashboard":"Nem sikerült betölteni a vezérlőpultot","failed_load_cases_title":"Nem sikerült betölteni az ügyeket","failed_load_cases":"Nem sikerült betölteni az ügyeket","failed_load_characters_title":"Nem sikerült betölteni a karaktereket","failed_load_characters":"Nem sikerült betölteni a karaktereket","failed_load_audit_title":"Nem sikerült betölteni a naplót","failed_load_witnesses":"Nem sikerült betölteni a tanúvallomásokat","active":"Aktív","inactive":"Inaktív","role_student_default":"Diák","search_characters_placeholder":"Karakterek keresése...","select_case":"Ügy kiválasztása","choose_case":"Válassz ügyet...","witness_select_title":"Válassz ügyet","witness_select_text":"Válassz ügyet a legördülő listából a tanúvallomások megtekintéséhez és kezeléséhez.","no_witness_statements_title":"Nincsenek tanúvallomások","no_witness_statements_text":"Ehhez az ügyhöz még nem küldtek be tanúvallomást.","no_witness_yet":"Még nincsenek tanúvallomások","verified":"Ellenőrizve","verified_at":"Ellenőrizve: {time}","disputed":"Vitatható","case_details":"Ügy részletei","actions":"Műveletek","description":"Leírás","evidence":"Bizonyítékok","witness_statements":"Tanúvallomások","meta_type":"Típus","meta_status":"Állapot","meta_priority":"Súlyosság","meta_reported":"Bejelentve","label_case_number":"Ügyszám","label_subject":"Érintett","label_reporter":"Bejelentő","label_assignee":"Felelős","label_incident_date":"Esemény dátuma","label_location":"Helyszín","label_confidential":"Bizalmas","label_closed":"Lezárva","label_closed_by":"Lezárta","label_reason":"Indoklás","not_specified":"Nincs megadva","yes":"Igen","no":"Nem","submitted_by":"Beküldte: {name}","verified_suffix":"Ellenőrizve","close_case":"Ügy lezárása","assign":"Hozzárendelés","edit":"Szerkesztés","add_witness":"Tanú hozzáadása","failed_load_case_title":"Nem sikerült betölteni az ügyet","create_case_title":"Új ügy létrehozása","edit_case_title":"Ügy szerkesztése","assign_case_title":"Ügy hozzárendelése","close_case_title":"Ügy lezárása","add_witness_title":"Tanúvallomás hozzáadása","character_profile_title":"Karakterprofil","cancel":"Mégse","save_changes":"Módosítások mentése","create_case_btn":"Ügy létrehozása","assign_btn":"Hozzárendelés","close_case_btn":"Ügy lezárása","submit_statement_btn":"Vallomás beküldése","close_btn":"Bezárás","new_case":"Új ügy","form_title":"Cím","form_title_placeholder":"Rövid ügynév","form_description":"Leírás","form_description_placeholder":"Az eset részletes leírása","form_case_type":"Ügytípus","form_select_type":"Válassz típust","form_priority":"Súlyosság","form_subject":"Érintett karakter (azonosító vagy név)","form_subject_placeholder":"Karakter-azonosító vagy név, pl. Harry Potter","form_incident_date":"Esemény dátuma","form_location":"Helyszín","form_location_placeholder":"Hol történt?","form_confidential":"Bizalmas ügy","form_status":"Állapot","form_assign_to":"Felelős (karakter-azonosító vagy név)","form_assign_placeholder":"Hagyd üresen a kijelölés törléséhez","form_closure_reason":"Lezárás indoklása","form_closure_reason_placeholder":"Indokold meg az ügy lezárását","form_your_statement":"A vallomásod","form_statement_placeholder":"Írd le, amit láttál...","type_academic_misconduct":"Tanulmányi vétség","type_behavioral":"Viselkedési vétség","type_curfew_violation":"Kijárási tilalom megszegése","type_forbidden_magic":"Tiltott mágia használata","type_harassment":"Zaklatás","type_property_damage":"Tulajdonrongálás","type_restricted_area":"Korlátozott területre belépés","type_substance":"Szerhasználat","type_theft":"Lopás","type_unspecified":"Nincs megadva","type_other":"Egyéb","prio_1":"Alacsony (1)","prio_2":"Normál (2)","prio_3":"Magas (3)","prio_4":"Kritikus (4)","prio_5":"Sürgős (5)","status_open":"Nyitott","status_under_review":"Felülvizsgálat alatt","status_investigating":"Kivizsgálás alatt","status_hearing_scheduled":"Tárgyalás kitűzve","status_hearing_complete":"Tárgyalás lezárva","status_closed":"Lezárt","status_appealed":"Fellebbezés alatt","status_archived":"Archivált","status_pending":"Függőben","status_verified":"Ellenőrizve","status_disputed":"Vitatható","status_retracted":"Visszavonva","profile_house":"Ház","profile_house_not_sorted":"Nincs házba sorolva","profile_year":"Évfolyam","profile_blood_status":"Vérállapot","profile_status":"Állapot","profile_wand":"Pálca","profile_patronus":"Patrónus","profile_biography":"Életrajz","view_title_attr":"Megtekintés","edit_title_attr":"Szerkesztés","toast_case_created":"Ügy sikeresen létrehozva","toast_case_updated":"Ügy frissítve","toast_case_assigned":"Ügy hozzárendelve","toast_case_closed":"Ügy lezárva","toast_witness_submitted":"Tanúvallomás elküldve","toast_assignment_changed":"Az ügy hozzárendelése megváltozott","toast_could_not_load_profile":"Nem sikerült betölteni a karakterprofilodat","toast_request_timeout":"Időtúllépés a kérésnél","just_now":"Épp most","minutes_ago":"{n} perce","hours_ago":"{n} órája","days_ago":"{n} napja","no_permission_page":"Nincs jogosultságod ennek az oldalnak a megtekintéséhez.","settings":"Beállítások","settings_appearance":"Megjelenés / Nyelv","settings_language":"Nyelv","lang_hungarian":"Magyar","lang_english":"Angol","settings_my_character":"Karakterem","settings_notifications":"Értesítések (felugró üzenetek)","settings_about":"Névjegy","settings_version":"Verzió","settings_admin_badge":"Admin","filter_search_placeholder":"Keresés cím, leírás vagy név alapján…","filter_severity":"Súlyosság","filter_assigned_placeholder":"Felelős (név vagy azonosító)…","filter_date_from":"Dátumtól","filter_date_to":"Dátumig","filter_sort":"Rendezés","sort_created_desc":"Legújabb elöl","sort_created_asc":"Legrégebbi elöl","sort_updated_desc":"Frissítve legutóbb","sort_severity_desc":"Súlyosság szerint","sort_status":"Státusz szerint","filter_all":"Mind","filter_clear_all":"Összes törlése","filter_no_results":"Nincs találat a megadott szűrőkkel.","filter_clear":"Szűrők törlése","filter_active":"Aktív szűrők:","dash_pending":"Függő döntések","dash_by_status":"Státusz szerint","dash_no_pending":"Nincs függő ügy.","timeline_title":"Ügytörténet","timeline_no_history":"Még nincs előzmény.","timeline_system":"Rendszer","tl_case_created":"Ügy létrehozva","tl_case_updated":"Ügy módosítva","tl_status_changed":"Státusz: {status}","tl_case_assigned":"Felelős kijelölve: {name}","tl_case_closed":"Ügy lezárva","tl_case_deleted":"Ügy törölve","tl_witness_added":"Tanúvallomás: {name}","tl_witness_updated":"Tanúvallomás módosítva","tl_witness_verified":"Tanúvallomás ellenőrizve","tl_witness_disputed":"Tanúvallomás vitatva","tl_witness_retracted":"Tanúvallomás visszavonva","tl_witness_deleted":"Tanúvallomás törölve","repeat_offender":"Visszaeső","dossier_total_cases":"Összes ügy","dossier_open_cases":"Nyitott ügyek","dossier_last_30d":"Utolsó 30 nap","dossier_last_case":"Utolsó ügy","dossier_recent_cases":"Legutóbbi ügyek","witness_search_placeholder":"Ügy keresése (szám, cím, érintett)…"};
+    const EN_STRINGS = {"insufficient_permissions":"Insufficient permissions","character_not_found":"Character not found","case_not_found":"Case not found","server_not_ready":"Server not ready","reporter_not_found":"Reporter character not found","subject_not_found":"Subject character not found","assignee_not_found":"Assignee character not found","subject_required":"Subject character is required","ambiguous_character":"Multiple characters match that name ({names}). Please use the full name or the character ID.","invalid_character_reference":"Invalid character reference - check subject and assignee character IDs","invalid_assignee_reference":"Invalid character reference - check assignee character ID","invalid_character_reference_generic":"Invalid character reference - check the character ID","title_required":"Case title is required","title_too_long":"Case title must be {max} characters or less","description_required":"Case description is required","description_too_long":"Case description must be {max} characters or less","case_type_invalid":"Valid case type is required","witness_required":"Witness statement is required","witness_too_long":"Witness statement must be {max} characters or less","case_id_required":"Case ID is required","witness_character_required":"Witness character ID is required","first_name_required":"First name is required","first_name_too_long":"First name must be {max} characters or less","last_name_required":"Last name is required","last_name_too_long":"Last name must be {max} characters or less","bio_too_long":"Bio must be {max} characters or less","internal_error":"Internal error: {message}","unknown_action":"Unknown action: {action}","case_created":"Case created","case_created_successfully":"Case created successfully","case_updated":"Case updated","case_updated_successfully":"Case updated successfully","case_assigned":"Case assigned","case_assigned_successfully":"Case assigned successfully","case_closed":"Case closed","case_closed_successfully":"Case closed successfully","witness_submitted":"Witness submitted","witness_statement_submitted":"Witness statement submitted","permission_granted":"Permission granted","permission_revoked":"Permission revoked","role_assigned":"Role assigned","role_revoked":"Role revoked","administrator_role_granted":"Administrator role granted","provisioning_failed":"Provisioning failed","provision_already_used":"Provisioning secret already used","failed_create_case":"Failed to create case","failed_update_case":"Failed to update case","failed_assign_case":"Failed to assign case","failed_close_case":"Failed to close case","failed_submit_witness":"Failed to submit witness","failed_submit_witness_statement":"Failed to submit witness statement","failed_register_character":"Failed to register character","character_registered":"Character registered successfully","failed_list_cases":"Failed to list cases","failed_load_case":"Failed to load case","failed_list_witnesses":"Failed to list witnesses","failed_load_character":"Failed to load character","failed_load_audit":"Failed to load audit log","chat_link_failed":"Failed: Character not found - see server log","chat_linked":"Linked character: {name} ({id}) roles: {roles}","chat_no_roles":"none","chat_provision_created":"Admin provisioning secret: {secret} (expires in 24h)","chat_provision_create_failed":"Failed: could not create provisioning secret (see server log)","chat_provision_no_character":"Failed: Character not found - wait a moment after joining, then try again","chat_provision_denied":"Failed: insufficient permissions to create provisioning secrets","chat_provision_failed":"Failed: provisioning failed","chat_provision_failed_with_error":"Failed: {error}","chat_provision_usage":"Usage: /discipline provision <secret> (create one with /discipline provision create)","chat_cases_header":"Cases ({total} total):","chat_help_ui":"/discipline ui - Open disciplinary UI","chat_help_cases":"/discipline cases list - List recent cases","chat_help_provision_create":"/discipline provision create - Create admin provisioning secret","chat_help_provision":"/discipline provision <secret> - Use provisioning secret","chat_help_link":"/discipline link - Link (or show) your discipline character","app_title":"Hogwarts Disciplinary System","app_subtitle":"Ministry of Magic • Department of Magical Law Enforcement","loading":"Loading...","loading_short":"Loading","unknown":"Unknown","close_window":"Close window","nav_main":"Main","nav_dashboard":"Dashboard","nav_cases":"Cases","nav_witnesses":"Witnesses","nav_characters_section":"Characters","nav_characters":"Characters","nav_administration":"Administration","nav_audit":"Audit Log","nav_system":"System","nav_settings":"Settings","welcome_title":"Welcome to the Disciplinary System","welcome_text":"Manage cases, witnesses, and character records for Hogwarts School of Witchcraft and Wizardry.","error_title":"Error","success_title":"Success","info_title":"Info","stat_total_cases":"Total Cases","stat_open_cases":"Open Cases","stat_my_cases":"My Cases","stat_characters":"Characters","recent_cases":"Recent Cases","th_case_number":"Case #","th_title":"Title","th_type":"Type","th_status":"Status","th_priority":"Priority","th_date":"Date","th_subject":"Subject","th_assigned":"Assigned","th_actions":"Actions","th_name":"Name","th_house":"House","th_year":"Year","th_roles":"Roles","th_time":"Time","th_action":"Action","th_actor":"Actor","th_target":"Target","th_details":"Details","no_cases_found":"No cases found","no_characters_found":"No characters found","no_audit_entries":"No audit entries found","view_all_cases":"View All Cases","previous":"Previous","next":"Next","page_of":"Page {page} of {totalPages} ({total} total)","failed_dashboard_title":"Failed to load dashboard","failed_dashboard_text":"Please try again in a moment.","failed_load_dashboard_data":"Failed to load dashboard data","failed_load_dashboard":"Failed to load dashboard","failed_load_cases_title":"Failed to load cases","failed_load_cases":"Failed to load cases","failed_load_characters_title":"Failed to load characters","failed_load_characters":"Failed to load characters","failed_load_audit_title":"Failed to load audit log","failed_load_witnesses":"Failed to load witnesses","active":"Active","inactive":"Inactive","role_student_default":"Student","search_characters_placeholder":"Search characters...","select_case":"Select Case","choose_case":"Choose a case...","witness_select_title":"Select a Case","witness_select_text":"Choose a case from the dropdown to view and manage witness statements.","no_witness_statements_title":"No Witness Statements","no_witness_statements_text":"No witness statements have been submitted for this case yet.","no_witness_yet":"No witness statements yet","verified":"Verified","verified_at":"Verified {time}","disputed":"Disputed","case_details":"Case Details","actions":"Actions","description":"Description","evidence":"Evidence","witness_statements":"Witness Statements","meta_type":"Type","meta_status":"Status","meta_priority":"Priority","meta_reported":"Reported","label_case_number":"Case Number","label_subject":"Subject","label_reporter":"Reporter","label_assignee":"Assigned To","label_incident_date":"Incident Date","label_location":"Location","label_confidential":"Confidential","label_closed":"Closed","label_closed_by":"Closed By","label_reason":"Reason","not_specified":"Not specified","yes":"Yes","no":"No","submitted_by":"Submitted by {name}","verified_suffix":"Verified","close_case":"Close Case","assign":"Assign","edit":"Edit","add_witness":"Add Witness","failed_load_case_title":"Failed to load case","create_case_title":"Create New Case","edit_case_title":"Edit Case","assign_case_title":"Assign Case","close_case_title":"Close Case","add_witness_title":"Add Witness Statement","character_profile_title":"Character Profile","cancel":"Cancel","save_changes":"Save Changes","create_case_btn":"Create Case","assign_btn":"Assign","close_case_btn":"Close Case","submit_statement_btn":"Submit Statement","close_btn":"Close","new_case":"New Case","form_title":"Title","form_title_placeholder":"Brief case title","form_description":"Description","form_description_placeholder":"Detailed description of the incident","form_case_type":"Case Type","form_select_type":"Select type","form_priority":"Priority","form_subject":"Subject Character (ID or name)","form_subject_placeholder":"Character ID or name, e.g. Harry Potter","form_incident_date":"Incident Date","form_location":"Location","form_location_placeholder":"Where did it happen?","form_confidential":"Confidential Case","form_status":"Status","form_assign_to":"Assign To (Character ID or name)","form_assign_placeholder":"Leave empty to unassign","form_closure_reason":"Closure Reason","form_closure_reason_placeholder":"Explain why this case is being closed","form_your_statement":"Your Statement","form_statement_placeholder":"Describe what you witnessed...","type_academic_misconduct":"Academic Misconduct","type_behavioral":"Behavioral","type_curfew_violation":"Curfew Violation","type_forbidden_magic":"Forbidden Magic","type_harassment":"Harassment","type_property_damage":"Property Damage","type_restricted_area":"Restricted Area","type_substance":"Substance","type_theft":"Theft","type_unspecified":"Unspecified","type_other":"Other","prio_1":"Low (1)","prio_2":"Normal (2)","prio_3":"High (3)","prio_4":"Critical (4)","prio_5":"Emergency (5)","status_open":"Open","status_under_review":"Under Review","status_investigating":"Investigating","status_hearing_scheduled":"Hearing Scheduled","status_hearing_complete":"Hearing Complete","status_closed":"Closed","status_appealed":"Appealed","status_archived":"Archived","status_pending":"Pending","status_verified":"Verified","status_disputed":"Disputed","status_retracted":"Retracted","profile_house":"House","profile_house_not_sorted":"Not sorted","profile_year":"Year","profile_blood_status":"Blood Status","profile_status":"Status","profile_wand":"Wand","profile_patronus":"Patronus","profile_biography":"Biography","view_title_attr":"View","edit_title_attr":"Edit","toast_case_created":"Case created successfully","toast_case_updated":"Case updated","toast_case_assigned":"Case assigned","toast_case_closed":"Case closed","toast_witness_submitted":"Witness statement submitted","toast_assignment_changed":"Case assignment changed","toast_could_not_load_profile":"Could not load your character profile","toast_request_timeout":"Request timeout","just_now":"Just now","minutes_ago":"{n}m ago","hours_ago":"{n}h ago","days_ago":"{n}d ago","no_permission_page":"You do not have permission to view this page.","settings":"Settings","settings_appearance":"Appearance / Language","settings_language":"Language","lang_hungarian":"Hungarian","lang_english":"English","settings_my_character":"My character","settings_notifications":"Notifications (toasts)","settings_about":"About","settings_version":"Version","settings_admin_badge":"Admin","filter_search_placeholder":"Search by title, description or name…","filter_severity":"Severity","filter_assigned_placeholder":"Assignee (name or ID)…","filter_date_from":"From date","filter_date_to":"To date","filter_sort":"Sort","sort_created_desc":"Newest first","sort_created_asc":"Oldest first","sort_updated_desc":"Recently updated","sort_severity_desc":"By severity","sort_status":"By status","filter_all":"All","filter_clear_all":"Clear all","filter_no_results":"No cases match the current filters.","filter_clear":"Clear filters","filter_active":"Active filters:","dash_pending":"Pending decisions","dash_by_status":"By status","dash_no_pending":"No pending decisions.","timeline_title":"Case history","timeline_no_history":"No history yet.","timeline_system":"System","tl_case_created":"Case created","tl_case_updated":"Case updated","tl_status_changed":"Status changed to {status}","tl_case_assigned":"Assigned to {name}","tl_case_closed":"Case closed","tl_case_deleted":"Case deleted","tl_witness_added":"Witness statement by {name}","tl_witness_updated":"Witness statement updated","tl_witness_verified":"Witness statement verified","tl_witness_disputed":"Witness statement disputed","tl_witness_retracted":"Witness statement retracted","tl_witness_deleted":"Witness statement deleted","repeat_offender":"Repeat offender","dossier_total_cases":"Total cases","dossier_open_cases":"Open cases","dossier_last_30d":"Last 30 days","dossier_last_case":"Last case","dossier_recent_cases":"Recent cases","witness_search_placeholder":"Search cases (number, title, subject)…"};
     let STRINGS = HU_STRINGS;
     let currentLocale = 'hu';
     const EMBEDDED_LOCALES = { hu: HU_STRINGS, en: EN_STRINGS };
@@ -1624,14 +1568,10 @@
       }, duration);
     }
 
-    // Settings panel (header hamburger): language, notifications, own
-    // character, about/version/admin badge. Language + notification
-    // preferences persist client-side in localStorage.
-    function isSettingsOpen() {
-      const panel = document.getElementById('settingsPanel');
-      return !!panel && !panel.classList.contains('hidden');
-    }
-    function refreshSettingsPanel() {
+    // Settings page (sidebar tab): language, notifications, own character,
+    // about/version/admin badge. Language + notification preferences persist
+    // client-side in localStorage (keys unchanged from the old drawer).
+    function refreshSettingsPage() {
       const langSelect = document.getElementById('settingsLanguage');
       if (langSelect) langSelect.value = currentLocale;
       const notifBox = document.getElementById('settingsNotifications');
@@ -1642,34 +1582,70 @@
       if (adminRow) adminRow.style.display = (state.currentUser && (state.currentUser.isAdmin || state.currentUser.isServerAdmin)) ? '' : 'none';
       const mineEl = document.getElementById('settingsMyCharacter');
       const mineBtn = document.getElementById('settingsMyCharacterBtn');
+      const mineHouseEl = document.getElementById('settingsMyCharacterHouse');
+      const mineYearEl = document.getElementById('settingsMyCharacterYear');
+      const mineRolesEl = document.getElementById('settingsMyCharacterRoles');
       if (mineEl && mineBtn) {
         const u = state.currentUser;
         if (u) {
           const name = `${u.firstName || ''} ${u.lastName || ''}`.trim();
           mineEl.textContent = name || '—';
           mineBtn.disabled = !u.id;
+          if (mineHouseEl) mineHouseEl.textContent = u.house || '—';
+          if (mineYearEl) mineYearEl.textContent = u.year || '—';
+          if (mineRolesEl) mineRolesEl.textContent = (u.roles && u.roles.length ? u.roles.join(', ') : t('role_student_default'));
         } else {
           mineEl.textContent = '—';
           mineBtn.disabled = true;
+          if (mineHouseEl) mineHouseEl.textContent = '—';
+          if (mineYearEl) mineYearEl.textContent = '—';
+          if (mineRolesEl) mineRolesEl.textContent = '—';
         }
       }
     }
-    function openSettings() {
-      refreshSettingsPanel();
-      const panel = document.getElementById('settingsPanel');
-      if (panel) panel.classList.remove('hidden');
+    function onSettingsLanguageChange(value) {
+      const loc = value === 'en' ? 'en' : 'hu';
+      storageSet(LOCALE_STORAGE_KEY, loc);
+      applyStrings(EMBEDDED_LOCALES[loc], loc);
+      refreshSettingsPage();
+      const cid = state.currentCaseId;
+      if (cid && typeof window.viewCase === 'function') {
+        window.viewCase(cid);
+      } else if (state.currentPage) {
+        navigateTo(state.currentPage);
+      }
     }
-    function closeSettings() {
-      const panel = document.getElementById('settingsPanel');
-      if (panel) panel.classList.add('hidden');
+    function onSettingsNotificationsChange(checked) {
+      storageSet(NOTIFICATIONS_STORAGE_KEY, checked ? '1' : '0');
     }
-    function toggleSettings() {
-      if (isSettingsOpen()) closeSettings(); else openSettings();
+    async function openMyCharacter() {
+      const u = state.currentUser;
+      if (!u || !u.id) return;
+      let character = state.characters.find(c => c.id === u.id);
+      if (!character) {
+        try {
+          const result = await api.characters.search(`${u.firstName || ''} ${u.lastName || ''}`.trim());
+          if (result && result.success && Array.isArray(result.data)) {
+            state.characters = result.data;
+            character = state.characters.find(c => c.id === u.id) || null;
+          }
+        } catch (_) {}
+      }
+      if (!character) {
+        character = {
+          id: u.id, firstName: u.firstName || '', lastName: u.lastName || '',
+          house: u.house || null, year: u.year || null,
+          bloodStatus: null, wandWood: null, wandCore: null, wandLength: null,
+          patronus: null, bio: null, isActive: u.isActive !== false, roles: u.roles || []
+        };
+        state.characters = [character, ...state.characters.filter(c => c.id !== u.id)];
+      }
+      if (typeof window.viewCharacter === 'function') window.viewCharacter(u.id);
     }
-    window.openSettings = openSettings;
-    window.closeSettings = closeSettings;
-    window.toggleSettings = toggleSettings;
-    window.refreshSettingsPanel = refreshSettingsPanel;
+    window.refreshSettingsPage = refreshSettingsPage;
+    window.onSettingsLanguageChange = onSettingsLanguageChange;
+    window.onSettingsNotificationsChange = onSettingsNotificationsChange;
+    window.openMyCharacter = openMyCharacter;
 
     function showLoading(show) {
       document.getElementById('loadingOverlay').classList.toggle('show', show);
@@ -1880,6 +1856,63 @@
         } finally {
           showLoading(false);
         }
+      },
+
+      settings: () => {
+        const u = state.currentUser || {};
+        const myName = `${u.firstName || ''} ${u.lastName || ''}`.trim();
+        const html = `
+          <div class="settings-page animate-in">
+            <div class="settings-card">
+              <div class="settings-section">
+                <div class="settings-section-title">${escapeHtml(t('settings_appearance'))}</div>
+                <div class="settings-row">
+                  <label for="settingsLanguage">${escapeHtml(t('settings_language'))}</label>
+                  <select class="form-select" id="settingsLanguage" style="width:180px;" onchange="onSettingsLanguageChange(this.value)">
+                    <option value="hu" ${currentLocale === 'hu' ? 'selected' : ''}>${escapeHtml(t('lang_hungarian'))}</option>
+                    <option value="en" ${currentLocale === 'en' ? 'selected' : ''}>${escapeHtml(t('lang_english'))}</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            <div class="settings-card">
+              <div class="settings-section">
+                <div class="settings-section-title">${escapeHtml(t('settings_notifications'))}</div>
+                <label class="settings-row" style="cursor:pointer;">
+                  <span>${escapeHtml(t('settings_notifications'))}</span>
+                  <input type="checkbox" id="settingsNotifications" ${notificationsEnabled() ? 'checked' : ''} onchange="onSettingsNotificationsChange(this.checked)">
+                </label>
+              </div>
+            </div>
+            <div class="settings-card">
+              <div class="settings-section">
+                <div class="settings-section-title">${escapeHtml(t('settings_my_character'))}</div>
+                <div id="settingsMyCharacter" style="font-weight:600; margin-bottom:0.75rem;">${escapeHtml(myName || '—')}</div>
+                <div class="detail-row"><span class="detail-label">${escapeHtml(t('profile_house'))}</span><span class="detail-value" id="settingsMyCharacterHouse">${escapeHtml(u.house || '—')}</span></div>
+                <div class="detail-row"><span class="detail-label">${escapeHtml(t('profile_year'))}</span><span class="detail-value" id="settingsMyCharacterYear">${escapeHtml(u.year || '—')}</span></div>
+                <div class="detail-row"><span class="detail-label">${escapeHtml(t('th_roles'))}</span><span class="detail-value" id="settingsMyCharacterRoles">${escapeHtml(u.roles && u.roles.length ? u.roles.join(', ') : t('role_student_default'))}</span></div>
+                <div style="margin-top:0.75rem;">
+                  <button class="btn btn-secondary" id="settingsMyCharacterBtn" type="button" onclick="openMyCharacter()">${escapeHtml(t('settings_my_character'))}</button>
+                </div>
+              </div>
+            </div>
+            <div class="settings-card">
+              <div class="settings-section">
+                <div class="settings-section-title">${escapeHtml(t('settings_about'))}</div>
+                <div class="settings-row">
+                  <span>${escapeHtml(t('settings_version'))}</span>
+                  <span id="settingsVersion">${escapeHtml(u.version || '1.1.0')}</span>
+                </div>
+                <div class="settings-row" id="settingsAdminRow" style="margin-top:0.5rem; display:${(u.isAdmin || u.isServerAdmin) ? '' : 'none'};">
+                  <span>${escapeHtml(t('settings_admin_badge'))}</span>
+                  <span class="admin-badge">${escapeHtml(t('settings_admin_badge'))}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+        document.getElementById('cardContent').innerHTML = html;
+        refreshSettingsPage();
       },
 
       cases: async (page = 1) => {
@@ -2189,7 +2222,8 @@
         cases: { title: t('nav_cases'), icon: '📋', actions: can('discipline.case.create') ? `<button class="btn btn-primary" onclick="openCreateCaseModal()">${escapeHtml(t('new_case'))}</button>` : '' },
         witnesses: { title: t('nav_witnesses'), icon: '📝', actions: '' },
         characters: { title: t('nav_characters'), icon: '👥', actions: '' },
-        audit: { title: t('nav_audit'), icon: '📜', actions: '' }
+        audit: { title: t('nav_audit'), icon: '📜', actions: '' },
+        settings: { title: t('nav_settings'), icon: '⚙️', actions: '' }
       };
 
       const config = pageConfig[page] || { title: page, icon: '📄', actions: '' };
@@ -2928,63 +2962,6 @@
         item.addEventListener('click', () => navigateTo(item.dataset.page));
       });
 
-      // Hamburger opens the settings panel (also the sidebarToggle id).
-      document.getElementById('sidebarToggle').addEventListener('click', () => {
-        toggleSettings();
-      });
-
-      const settingsClose = document.getElementById('settingsClose');
-      if (settingsClose) settingsClose.addEventListener('click', closeSettings);
-      const settingsLanguage = document.getElementById('settingsLanguage');
-      if (settingsLanguage) {
-        settingsLanguage.addEventListener('change', () => {
-          const loc = settingsLanguage.value === 'en' ? 'en' : 'hu';
-          storageSet(LOCALE_STORAGE_KEY, loc);
-          applyStrings(EMBEDDED_LOCALES[loc], loc);
-          refreshSettingsPanel();
-          const cid = state.currentCaseId;
-          if (cid && typeof window.viewCase === 'function') {
-            window.viewCase(cid);
-          } else if (state.currentPage) {
-            navigateTo(state.currentPage);
-          }
-        });
-      }
-      const settingsNotifications = document.getElementById('settingsNotifications');
-      if (settingsNotifications) {
-        settingsNotifications.addEventListener('change', () => {
-          storageSet(NOTIFICATIONS_STORAGE_KEY, settingsNotifications.checked ? '1' : '0');
-        });
-      }
-      const settingsMyCharacterBtn = document.getElementById('settingsMyCharacterBtn');
-      if (settingsMyCharacterBtn) {
-        settingsMyCharacterBtn.addEventListener('click', async () => {
-          const u = state.currentUser;
-          if (!u || !u.id) return;
-          closeSettings();
-          let character = state.characters.find(c => c.id === u.id);
-          if (!character) {
-            try {
-              const result = await api.characters.search(`${u.firstName || ''} ${u.lastName || ''}`.trim());
-              if (result && result.success && Array.isArray(result.data)) {
-                state.characters = result.data;
-                character = state.characters.find(c => c.id === u.id) || null;
-              }
-            } catch (_) {}
-          }
-          if (!character) {
-            character = {
-              id: u.id, firstName: u.firstName || '', lastName: u.lastName || '',
-              house: u.house || null, year: u.year || null,
-              bloodStatus: null, wandWood: null, wandCore: null, wandLength: null,
-              patronus: null, bio: null, isActive: u.isActive !== false, roles: u.roles || []
-            };
-            state.characters = [character, ...state.characters.filter(c => c.id !== u.id)];
-          }
-          if (typeof window.viewCharacter === 'function') window.viewCharacter(u.id);
-        });
-      }
-
       const uiCloseBtn = document.getElementById('uiCloseBtn');
       if (uiCloseBtn) uiCloseBtn.addEventListener('click', requestUIClose);
 
@@ -2999,9 +2976,7 @@
         if (e.key === 'Escape') {
           e.preventDefault();
           const overlay = document.getElementById('modalOverlay');
-          if (isSettingsOpen()) {
-            closeSettings();
-          } else if (overlay && overlay.classList.contains('open')) {
+          if (overlay && overlay.classList.contains('open')) {
             closeModal();
           } else {
             requestUIClose();
@@ -3044,7 +3019,6 @@
         userEpoch++;
         try { cancelPendingPageRequests(); } catch (_) {}
         try { closeModal(); } catch (_) {}
-        try { closeSettings(); } catch (_) {}
         try { showLoading(false); } catch (_) {}
         isUIOpen = false;
       });
@@ -3111,7 +3085,7 @@
           applyStrings(EMBEDDED_LOCALES[overrideLocale], overrideLocale);
         }
       } catch (_) {}
-      refreshSettingsPanel();
+      refreshSettingsPage();
 
       // Signal ready
       if (typeof callEvent === 'function') callEvent('discipline:ui:ready', JSON.stringify({}));
@@ -3127,7 +3101,7 @@
           if (result && result.success && result.data) {
             state.currentUser = result.data;
             applyLocale(result.data.strings, result.data.locale);
-            refreshSettingsPanel();
+            refreshSettingsPage();
             const navCharacters = document.getElementById('navCharacters');
             if (navCharacters) navCharacters.style.display = can('discipline.character.read') ? '' : 'none';
             const navAdminSection = document.getElementById('navAdminSection');

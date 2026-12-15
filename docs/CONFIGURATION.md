@@ -143,10 +143,12 @@ These are primarily for reference; actual server binding is controlled by Arcane
 - `characters` - Character search and profiles (with repeat-offender dossier)
 - `character_detail` - Full character profile
 - `audit_log` - Audit log viewer
+- `settings` - Language/notifications preferences, own character, about/version
 
-### Client-Side Preferences (Settings Panel)
+### Client-Side Preferences (Settings Page)
 
-The header hamburger opens a settings panel. These preferences are stored
+The **Settings** sidebar tab (System group) opens the settings page, visible
+to all logged-in players. These preferences are stored
 per client in `localStorage` only — no server config involved:
 
 | Preference | Storage key | Default | Description |
@@ -154,8 +156,9 @@ per client in `localStorage` only — no server config involved:
 | Language | `discipline.locale` | server `locale` | `hu` or `en`; overrides the server locale for this client only |
 | Notifications | `discipline.notifications` | on (`1`) | When off, broadcast toasts (case created/updated/assigned, witness added, server notifications) are suppressed; direct UI feedback still shows |
 
-The panel also shows the signed-in character (opens its profile), the
-resource version (from `characters:me`), and an admin badge when applicable.
+The page also shows the signed-in character (house, year, roles; opens its
+profile), the resource version (from `characters:me`), and an admin badge
+when applicable.
 
 ### Repeat-Offender Thresholds
 

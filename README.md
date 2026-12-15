@@ -12,7 +12,7 @@ A completely standalone ArcaneMP resource for managing disciplinary cases, witne
 - **Dashboard Insights** - Pending decisions (open + under review, oldest first), recently updated cases, and per-status counts
 - **Case Timeline** - Chronological history derived from the audit trail (creation, status changes, assignment, witnesses, closure)
 - **Repeat-Offender Dossier** - Per-character case aggregates with a repeat-offender flag (≥3 cases in 30 days or ≥5 total)
-- **Settings Panel** - Client-side language (HU/EN, persisted per client) and broadcast-toast preferences, own-character shortcut, version/admin badge
+- **Settings Page** - Sidebar tab with client-side language (HU/EN, persisted per client) and broadcast-toast preferences, own-character info, version/admin badge
 - **Witness Statements** - Submit, verify, dispute, and manage witness testimonies
 - **Audit Logging** - Comprehensive audit trail for all system actions
 - **Admin Provisioning** - Secure one-time secret for initial administrator setup
