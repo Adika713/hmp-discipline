@@ -56,24 +56,41 @@ resources/
 Resources placed in `resources/` load automatically on server start
 (no `server.json` entry needed).
 
-### 2. (Optional) Edit the one config file
+### 2. Zero-config (recommended)
 
-Edit `config/default.json` — safe defaults are pre-filled:
+Nothing to edit. Drop the folder in, start the server:
+
+- the database is auto-created under `data/hmp-hogwarts-discipline.db`
+  inside the resource (explicit/discovered locations still win — see
+  *Database location* in `docs/CONFIGURATION.md`) and migrated automatically;
+- server admins/owners are **auto-detected read-only** from the ecosystem
+  when possible (native player flags if exposed, the sibling `academy-ui`
+  role files, other admin/permission/role/staff-style resources' JSON, and
+  server-root `admins.json`/`owners.json` explicit keys) and **unioned**
+  with the config lists below. Discovery is fail-closed: with no config and
+  no discovered source, **no one** is auto-admin.
+
+### 3. (Optional) Edit the one config file
+
+Edit `config/default.json` — safe, neutral defaults are pre-filled (empty
+admin lists, no personal names, no absolute paths):
 
 - `"locale": "hu"` — UI and server messages in Hungarian (default) or `"en"`
-- `"serverAdmins": []` — nicknames / serverIds / accountIds with full access
+- `"serverAdmins": []` — add yourself with one line, e.g.
+  `"serverAdmins": ["<your-nickname>"]` (nicknames / serverIds / accountIds
+  with full access)
 - `"serverAdminGroups": []` — player group names treated as admins/owners
 - `"characterProvider": "auto"` — mirror character identity from `academy-characters`/`hmp_characters` when installed, else standalone (see *External Character Provider* under Configuration)
-- `"database": { "filename": "hmp-hogwarts-discipline.db" }` — relative to the
-  server working directory; migrations run automatically on first start
+- `"database": { "filename": "data/hmp-hogwarts-discipline.db" }` — relative
+  to the resource root; migrations run automatically on first start
 - `"ui": { "requestTimeoutMs": 30000 }`, `"broadcast": { "enabled": true }`
 
-### 3. Start the server
+### 4. Start the server
 
 Start ArcaneMP normally. On first start the database is created and migrated
 automatically. There is nothing else to run.
 
-### 4. Join and press F7
+### 5. Join and press F7
 
 Join the game and press **F7** (or type `/discipline ui`) — done. Your
 character is linked automatically on first use.
@@ -81,8 +98,11 @@ character is linked automatically on first use.
 **Who has full access?** Server admins/owners get full access automatically
 (no secret, no role needed): anyone listed in `serverAdmins` /
 `serverAdminGroups`, holders of native admin flags/groups if the runtime
-exposes them, and — if present — admins recorded in the sibling
-`academy-ui` resource's shared role files. Everyone else uses the built-in
+exposes them, and admins auto-detected read-only from ecosystem files
+(`academy-ui` shared role files and other admin-style resources; see
+*Admin/owner auto-detection* in `docs/CONFIGURATION.md`). A fresh install
+grants admin to **no one** unless a discovered source or the config names
+them — config remains the reliable fallback. Everyone else uses the built-in
 student role by default; internal roles/permissions can be granted later
 (e.g. one-time provisioning secret via `/discipline provision create`, which
 only server admins or existing `discipline.admin.provision` holders may run).
@@ -145,7 +165,7 @@ only server admins or existing `discipline.admin.provision` holders may run).
 ```json
 {
   "database": {
-    "filename": "hmp-hogwarts-discipline.db",
+    "filename": "data/hmp-hogwarts-discipline.db",
     "enableWAL": true,
     "busyTimeout": 5000,
     "migrationsTable": "schema_migrations"
@@ -175,7 +195,7 @@ only server admins or existing `discipline.admin.provision` holders may run).
   "integrations": {
     "discord": {
       "enabled": true,
-      "webhookUrl": "https://discord.com/api/webhooks/...",
+      "webhookUrl": "https://discord.com/api/webhooks/YOUR_WEBHOOK_ID/YOUR_WEBHOOK_TOKEN",
       "events": ["case_created", "case_closed", "witness_added", "admin_provisioned"]
     }
   }

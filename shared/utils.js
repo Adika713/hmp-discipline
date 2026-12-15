@@ -123,7 +123,9 @@ function parseTimestamp(timestamp) {
 function getDefaultConfig() {
     return {
         database: {
-            filename: 'hmp-hogwarts-discipline.db',
+            // Relative to the resource root (see resolveDatabasePath in
+            // server/database). Bare/legacy filenames are still honored.
+            filename: 'data/hmp-hogwarts-discipline.db',
             enableWAL: true,
             busyTimeout: 5000,
             migrationsTable: 'schema_migrations'

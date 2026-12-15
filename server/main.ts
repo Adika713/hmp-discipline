@@ -6,6 +6,7 @@ import { initializeDatabase, closeDatabase } from './database';
 import { initializeConfigManager, getConfigManager } from './config';
 import { CharacterService, CaseService, WitnessService, AuditService, PermissionService, AdminService } from './services';
 import { resolveCharacterProvider, collectPlayerIdentities, sanitizeExternalId, ResolvedCharacterProvider } from './services/characterProvider';
+import { discoverAdminIdentifiers, playerIdentifiers } from './services/adminDiscovery';
 import { DISCIPLINE_CONSTANTS } from '../shared/constants';
 import { Character, Case, WitnessStatement, ApiResponse, AuditLog } from '../shared/types';
 import { generateId, now, createSuccessResponse, createErrorResponse, hasPermission as hasPerm, collectCaseParticipants, selectBroadcastRecipients, isServerAdminOrOwner as isServerAdminOrOwnerFromConfig } from '../shared/utils';
@@ -65,7 +66,6 @@ async function initialize(): Promise<void> {
       migrationsPath = join(process.cwd(), 'resources', DISCIPLINE_CONSTANTS.RESOURCE_NAME, 'migrations');
     }
     
-    console.log(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Initializing database at: ${dbPath}`);
     console.log(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Migrations path: ${migrationsPath}`);
     
     const dbManager = await initializeDatabase({ filename: dbPath }, migrationsPath);
@@ -94,6 +94,23 @@ async function initialize(): Promise<void> {
       }
     } catch (providerError) {
       console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] External character provider init failed:`, providerError);
+    }
+
+    // Admin auto-detection summary (read-only discovery of ecosystem admin
+    // files; config serverAdmins is unioned in at check time). Logs source
+    // names and entry counts only — never player identifiers.
+    try {
+      const resourcesDir = join(__dirname, '..', '..');
+      const discovered = discoverAdminIdentifiers(resourcesDir);
+      const configAdminCount = Array.isArray((config as any).serverAdmins) ? (config as any).serverAdmins.length : 0;
+      if (discovered.sources.length) {
+        const detail = discovered.sources.map(s => `${s.source} (${s.entries})`).join(', ');
+        console.log(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Admin auto-detection: ${detail}; total discovered identifiers: ${discovered.identifiers.size}; config serverAdmins entries: ${configAdminCount} (union)`);
+      } else {
+        console.log(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Admin auto-detection: no discovered admin sources (fail-closed; config serverAdmins entries: ${configAdminCount})`);
+      }
+    } catch (adminDetectError) {
+      console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Admin auto-detection failed (fail-closed):`, adminDetectError);
     }
 
     isInitialized = true;
@@ -182,11 +199,36 @@ function isServerAdminOrOwner(player: Player): boolean {
     let config: any = null;
     try { config = getConfigManager().getAll(); } catch (_) {}
     if (isServerAdminOrOwnerFromConfig(player as any, config)) return true;
+    const identifiers = playerIdentifiers(player as any);
     const nick = String((player as any).nickname || (player as any).name || '').trim().toLowerCase();
-    return !!nick && ecosystemAdminNicknames().has(nick);
+    if (nick && ecosystemAdminNicknames().has(nick)) return true;
+    // Union with read-only discovered ecosystem admin/owner files (cached).
+    // Empty discovery result = fail closed (no auto-admin).
+    try {
+      const discovered = discoveredAdminIdentifiers();
+      if (discovered.size && identifiers.some(id => discovered.has(id))) return true;
+    } catch (_) {}
+    return false;
   } catch (error) {
     console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] isServerAdminOrOwner failed:`, error);
     return false;
+  }
+}
+
+let discoveredAdminCache: { at: number; identifiers: Set<string> } | null = null;
+
+function discoveredAdminIdentifiers(): Set<string> {
+  try {
+    const nowMs = Date.now();
+    if (discoveredAdminCache && nowMs - discoveredAdminCache.at < 30000) {
+      return discoveredAdminCache.identifiers;
+    }
+    const resourcesDir = join(__dirname, '..', '..');
+    const { identifiers } = discoverAdminIdentifiers(resourcesDir);
+    discoveredAdminCache = { at: nowMs, identifiers };
+    return identifiers;
+  } catch (_) {
+    return new Set<string>();
   }
 }
 

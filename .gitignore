@@ -30,15 +30,11 @@ Thumbs.db
 .turbo/
 .cache/
 
-# Database files
+# Database files (default location: data/ inside the resource)
 *.sqlite
 *.db
 *.sqlite3
-
-# Test databases
-standalone-test/*.db
-standalone-test/*.sqlite
-standalone-test/*.sqlite3
+data/
 
 # IDE
 .vscode/

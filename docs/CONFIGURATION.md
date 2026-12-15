@@ -19,7 +19,7 @@ Precedence: defaults < `config/default.json` < database rows.
 ```json
 {
   "database": {
-    "filename": "hmp-hogwarts-discipline.db",
+    "filename": "data/hmp-hogwarts-discipline.db",
     "enableWAL": true,
     "busyTimeout": 5000,
     "migrationsTable": "schema_migrations"
@@ -81,6 +81,45 @@ resource's shared role files (`data/permissions.json` / `data/roles.json`)
 exist, nicknames recorded there as admin are also honored (optional; absence
 is fine — the resource is fully standalone without it).
 
+### Admin/owner auto-detection (fail-closed)
+
+At startup the resource additionally performs a **read-only** scan for
+admin/owner identifiers in the surrounding ecosystem and unions any findings
+with `serverAdmins`/`serverAdminGroups` (explicit config always still works):
+
+1. Native player signals (`isAdmin`/`isOwner`/`admin`/`owner` fields, admin
+   group names) if the runtime exposes them.
+2. Config `serverAdmins` identifiers and `serverAdminGroups`.
+3. Discovered files: `academy-ui/data/permissions.json` and
+   `academy-ui/data/roles.json` (nickname → admin/owner role entries), plus
+   any sibling resource whose folder name contains `admin`, `perm`, `role`,
+   `owner`, or `staff` — probed (read-only, size-capped) for
+   `data/{permissions,roles,admins,owners,staff}.json`, `admins.json`,
+   `owners.json`, `admin.json`, `config.json`, `config/{admins,owners,permissions}.json`
+   (list forms and nickname→role map forms; only identifier-looking values
+   are accepted).
+4. Server-root files `admins.json`, `owners.json`, `server.json`,
+   `config.json` — only explicit `admins`/`owners`/`admin`/`owner` keys are
+   honored there.
+
+**Fail-closed:** if no source yields identifiers, **no one** is auto-admin on
+a fresh install. Discovery never writes to external files and logs only
+source file names and entry counts (never player identifiers) once at
+startup. There is no reliable "owner" concept in this runtime: if no
+discovered source names an owner, add yourself with the one-line config
+entry below (or use a one-time provisioning secret, see README).
+
+### Add yourself as admin
+
+```json
+{
+  "serverAdmins": ["<your-nickname>"]
+}
+```
+
+Accepted identifier forms are matched case-insensitively: nickname,
+`serverId`, or `accountId`. Restart the resource/server to apply.
+
 Only server admins/owners or holders of the internal
 `discipline.admin.provision` permission may run `/discipline provision create`.
 
@@ -88,7 +127,7 @@ Only server admins/owners or holders of the internal
 
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
-| `filename` | string | `hmp-hogwarts-discipline.db` | Database file path (relative to server working directory) |
+| `filename` | string | `data/hmp-hogwarts-discipline.db` | Database file path. Resolution order is documented under *File Location* below |
 | `enableWAL` | boolean | `true` | Enable Write-Ahead Logging for better concurrency |
 | `busyTimeout` | number | `5000` | Milliseconds to wait for locked database |
 | `migrationsTable` | string | `schema_migrations` | Table name for migration tracking |
@@ -101,9 +140,26 @@ Only server admins/owners or holders of the internal
 
 ### File Location
 
-- Relative paths resolve from server working directory
-- Use absolute paths for clarity: `/opt/arcanemp/data/discipline.db`
-- Ensure directory exists and is writable by server process
+Database path resolution order (the chosen path and its source are logged
+once at startup as `Database file: <path> (source: ...)`):
+
+1. **Explicit config wins.** An absolute `database.filename` is used as-is.
+   A relative value resolves against the **resource root** — except that a
+   legacy relative value that only exists relative to the server working
+   directory (e.g. a bare `hmp-hogwarts-discipline.db` in the server root
+   from older installs) keeps that existing file.
+2. **Discovered existing DB.** With no explicit value, the newest non-empty
+   `hmp-hogwarts-discipline.db` found in the resource root, `./data/`,
+   `./db/`, the resources folder, the server root, or the working directory
+   is used.
+3. **Portable default.** Otherwise the DB is created at
+   `data/hmp-hogwarts-discipline.db` inside the resource (directory
+   auto-created, migrations run automatically on first start).
+
+To relocate the database, set an absolute path or a resource-relative path
+in `config/default.json`, e.g. `"filename": "F:/YourServer/data/discipline.db"`.
+The directory is created automatically if missing; ensure it is writable by
+the server process.
 
 ## Server Configuration
 
@@ -183,7 +239,7 @@ Enable to send notifications to Discord channels via webhooks.
   "integrations": {
     "discord": {
       "enabled": true,
-      "webhookUrl": "https://discord.com/api/webhooks/WEBHOOK_ID/WEBHOOK_TOKEN",
+      "webhookUrl": "https://discord.com/api/webhooks/YOUR_WEBHOOK_ID/YOUR_WEBHOOK_TOKEN",
       "events": [
         "case_created",
         "case_updated",
@@ -354,17 +410,17 @@ For initial server setup without any administrators.
 
 ```bash
 # Linux/macOS
-export HMP_DISCIPLINE_ADMIN_BOOTSTRAP="your-super-secret-key-here"
+export HMP_DISCIPLINE_ADMIN_BOOTSTRAP="YOUR_BOOTSTRAP_SECRET_HERE"
 
 # Windows PowerShell
-$env:HMP_DISCIPLINE_ADMIN_BOOTSTRAP = "your-super-secret-key-here"
+$env:HMP_DISCIPLINE_ADMIN_BOOTSTRAP = "YOUR_BOOTSTRAP_SECRET_HERE"
 ```
 
 ### Setting via Config File
 
 ```json
 {
-  "adminBootstrapSecret": "your-super-secret-key-here"
+  "adminBootstrapSecret": "YOUR_BOOTSTRAP_SECRET_HERE"
 }
 ```
 
@@ -372,7 +428,7 @@ $env:HMP_DISCIPLINE_ADMIN_BOOTSTRAP = "your-super-secret-key-here"
 
 1. Set the bootstrap secret before first server start
 2. Join server with desired admin character
-3. Use chat command: `/discipline provision your-super-secret-key-here`
+3. Use chat command: `/discipline provision YOUR_BOOTSTRAP_SECRET_HERE`
 4. Character receives Administrator role
 5. **Remove bootstrap secret after use** (security)
 
@@ -442,7 +498,7 @@ Environment variables are not read by this resource.
 ```json
 {
   "database": {
-    "filename": "/opt/arcanemp/data/hmp-hogwarts-discipline.db",
+    "filename": "data/hmp-hogwarts-discipline.db",
     "enableWAL": true,
     "busyTimeout": 10000
   },
@@ -455,7 +511,7 @@ Environment variables are not read by this resource.
   "integrations": {
     "discord": {
       "enabled": true,
-      "webhookUrl": "https://discord.com/api/webhooks/...",
+      "webhookUrl": "https://discord.com/api/webhooks/YOUR_WEBHOOK_ID/YOUR_WEBHOOK_TOKEN",
       "events": ["case_created", "case_closed", "witness_added", "admin_provisioned"]
     },
     "externalCharacter": {

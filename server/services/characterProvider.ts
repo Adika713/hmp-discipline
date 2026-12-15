@@ -79,7 +79,7 @@ export const DEFAULT_IDENTIFIER_ORDER = [
  * Harvest every identity-ish field a player object might carry, defensively.
  * ArcaneMP player wrappers expose at least serverId/id/accountId/nickname;
  * other builds/scripts may add steam/discord/license/displayName or an
- * `identifiers` list (e.g. "steam:1100001...", "discord:..."). Only
+ * `identifiers` list (e.g. "steam:YOUR_STEAM_ID", "discord:YOUR_DISCORD_ID"). Only
  * non-empty string values are returned, keyed by normalized names.
  */
 export function collectPlayerIdentities(player: any): Record<string, string> {

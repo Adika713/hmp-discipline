@@ -1,6 +1,6 @@
 {
   "database": {
-    "filename": "hmp-hogwarts-discipline.db",
+    "filename": "data/hmp-hogwarts-discipline.db",
     "enableWAL": true,
     "busyTimeout": 5000,
     "migrationsTable": "schema_migrations"

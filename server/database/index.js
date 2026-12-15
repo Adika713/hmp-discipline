@@ -1,8 +1,9 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.DatabaseManager = void 0;
+exports.DatabaseManager = exports.DEFAULT_DB_RELATIVE_PATH = void 0;
 exports.getLoadedSqlJs = getLoadedSqlJs;
 exports.ensureSqlJsLoaded = ensureSqlJsLoaded;
+exports.resolveDatabasePath = resolveDatabasePath;
 exports.getDatabaseManager = getDatabaseManager;
 exports.initializeDatabase = initializeDatabase;
 exports.closeDatabase = closeDatabase;
@@ -137,23 +138,100 @@ class SqlJsDatabase {
         return this.db.getRowsModified ? this.db.getRowsModified() : 0;
     }
 }
+/** Default DB location relative to the resource root (zero-config installs). */
+exports.DEFAULT_DB_RELATIVE_PATH = 'data/hmp-hogwarts-discipline.db';
+function existingFileMtime(file) {
+    try {
+        const st = (0, fs_1.statSync)(file);
+        return st.isFile() && st.size > 0 ? st.mtimeMs : null;
+    }
+    catch (_) {
+        return null;
+    }
+}
+/**
+ * Database location resolution, in order:
+ * 1. Explicit config value wins. Absolute paths are used as-is. Relative
+ *    paths resolve against the resource root; for backward compatibility a
+ *    relative path that only exists relative to the server working
+ *    directory (legacy installs with a bare filename in the server root)
+ *    is honored when the resource-relative file does not exist.
+ * 2. With no explicit value, an existing discipline DB in common locations
+ *    (resource root, ./data/, ./db/, legacy server-root filename, cwd) is
+ *    discovered — the newest valid file wins.
+ * 3. Otherwise the portable default inside the resource:
+ *    <resource>/data/hmp-hogwarts-discipline.db (directory auto-created).
+ */
+function resolveDatabasePath(configured, resourceRoot) {
+    const value = typeof configured === 'string' ? configured.trim() : '';
+    if (value) {
+        if ((0, path_1.isAbsolute)(value)) {
+            return { path: value, source: 'explicit-config' };
+        }
+        const resourceRelative = (0, path_1.resolve)(resourceRoot, value);
+        if (existingFileMtime(resourceRelative) !== null) {
+            return { path: resourceRelative, source: 'explicit-config' };
+        }
+        const cwdRelative = (0, path_1.resolve)(process.cwd(), value);
+        if (cwdRelative !== resourceRelative && existingFileMtime(cwdRelative) !== null) {
+            return { path: cwdRelative, source: 'explicit-config' };
+        }
+        return { path: resourceRelative, source: 'explicit-config' };
+    }
+    const candidates = [
+        (0, path_1.join)(resourceRoot, 'hmp-hogwarts-discipline.db'),
+        (0, path_1.join)(resourceRoot, 'data', 'hmp-hogwarts-discipline.db'),
+        (0, path_1.join)(resourceRoot, 'db', 'hmp-hogwarts-discipline.db'),
+        (0, path_1.join)(resourceRoot, '..', 'hmp-hogwarts-discipline.db'),
+        (0, path_1.join)(resourceRoot, '..', '..', 'hmp-hogwarts-discipline.db'),
+        (0, path_1.join)(process.cwd(), 'hmp-hogwarts-discipline.db')
+    ];
+    const seen = new Set();
+    let best = null;
+    for (const candidate of candidates) {
+        const resolved = (0, path_1.resolve)(candidate);
+        if (seen.has(resolved))
+            continue;
+        seen.add(resolved);
+        const mtime = existingFileMtime(resolved);
+        if (mtime !== null && (!best || mtime > best.mtime)) {
+            best = { path: resolved, mtime };
+        }
+    }
+    if (best) {
+        return { path: best.path, source: 'discovered-existing' };
+    }
+    return { path: (0, path_1.join)(resourceRoot, 'data', 'hmp-hogwarts-discipline.db'), source: 'default' };
+}
 class DatabaseManager {
     db = null;
     config;
     migrationsPath;
     isInitialized = false;
     dbFilePath;
+    dbPathSource = 'default';
     constructor(config, migrationsPath) {
         const defaultConfig = (0, utils_1.getDefaultConfig)();
         this.config = { ...defaultConfig.database, ...config };
         this.migrationsPath = migrationsPath || (0, path_1.join)(process.cwd(), 'migrations');
-        this.dbFilePath = this.config.filename;
+        const resourceRoot = (0, path_1.join)(__dirname, '..', '..');
+        const resolved = resolveDatabasePath(this.config.filename, resourceRoot);
+        this.dbFilePath = resolved.path;
+        this.dbPathSource = resolved.source;
+    }
+    /** Resolved DB file path (explicit config > discovered existing > default). */
+    getDbFilePath() {
+        return this.dbFilePath;
+    }
+    getDbPathSource() {
+        return this.dbPathSource;
     }
     async initialize() {
         if (this.isInitialized && this.db) {
             return;
         }
         await loadSqlJs();
+        console.log(`[hmp-hogwarts-discipline] Database file: ${this.dbFilePath} (source: ${this.dbPathSource})`);
         const dbDir = (0, path_1.dirname)(this.dbFilePath);
         if (!(0, fs_1.existsSync)(dbDir)) {
             (0, fs_1.mkdirSync)(dbDir, { recursive: true });
