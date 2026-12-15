@@ -1,12 +1,14 @@
 /// <reference path="./arcanemp-server.d.ts" />
 
 import { join } from 'path';
+import { existsSync, readFileSync } from 'fs';
 import { initializeDatabase, closeDatabase } from './database';
 import { initializeConfigManager, getConfigManager } from './config';
 import { CharacterService, CaseService, WitnessService, AuditService, PermissionService, AdminService } from './services';
 import { DISCIPLINE_CONSTANTS } from '../shared/constants';
 import { Character, Case, WitnessStatement, ApiResponse, AuditLog } from '../shared/types';
-import { generateId, now, createSuccessResponse, createErrorResponse, hasPermission as hasPerm, collectCaseParticipants, selectBroadcastRecipients } from '../shared/utils';
+import { generateId, now, createSuccessResponse, createErrorResponse, hasPermission as hasPerm, collectCaseParticipants, selectBroadcastRecipients, isServerAdminOrOwner as isServerAdminOrOwnerFromConfig } from '../shared/utils';
+import { t, localizeMessage, getLocaleFromConfig, normalizeLocale, LOCALES, Locale } from '../shared/locales';
 
 console.log(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Server script loading...`);
 
@@ -55,7 +57,12 @@ async function initialize(): Promise<void> {
     const config = configManager.getAll();
     
     const dbPath = config.database.filename;
-    const migrationsPath = join(process.cwd(), 'resources', 'hmp-hogwarts-discipline', 'migrations');
+    // Migrations ship inside the resource; resolve relative to this file so
+    // the server working directory / folder name do not matter.
+    let migrationsPath = join(__dirname, '..', 'migrations');
+    if (!existsSync(migrationsPath)) {
+      migrationsPath = join(process.cwd(), 'resources', DISCIPLINE_CONSTANTS.RESOURCE_NAME, 'migrations');
+    }
     
     console.log(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Initializing database at: ${dbPath}`);
     console.log(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Migrations path: ${migrationsPath}`);
@@ -92,7 +99,81 @@ function getPlayerPermissions(player: Player): string[] {
   return permissionService.getEffectivePermissions(player.disciplineCharacterId);
 }
 
+function getLocale(): Locale {
+  try {
+    return getLocaleFromConfig(getConfigManager().getAll());
+  } catch (_) {
+    return 'hu';
+  }
+}
+
+function permDenied(): ApiResponse<never> {
+  return createErrorResponse(t('insufficient_permissions', getLocale()), 'insufficient_permissions');
+}
+
+// Optional ecosystem integration: if the sibling academy-ui resource keeps
+// its shared admin role files, honor them (nickname -> "admin"). Absence of
+// the files is fine; config serverAdmins/serverAdminGroups always work.
+let ecosystemAdminCache: { at: number; nicknames: Set<string> } | null = null;
+
+function ecosystemAdminNicknames(): Set<string> {
+  try {
+    const nowMs = Date.now();
+    if (ecosystemAdminCache && nowMs - ecosystemAdminCache.at < 30000) {
+      return ecosystemAdminCache.nicknames;
+    }
+    const nicknames = new Set<string>();
+    const base = join(__dirname, '..', '..', 'academy-ui', 'data');
+    const mark = (nick: string) => nicknames.add(nick.trim().toLowerCase());
+    try {
+      const permsPath = join(base, 'permissions.json');
+      if (existsSync(permsPath)) {
+        const perms = JSON.parse(readFileSync(permsPath, 'utf8'));
+        for (const [nick, role] of Object.entries(perms || {})) {
+          if (String(role).toLowerCase() === 'admin') mark(nick);
+        }
+      }
+    } catch (_) {}
+    try {
+      const rolesPath = join(base, 'roles.json');
+      if (existsSync(rolesPath)) {
+        const roles = JSON.parse(readFileSync(rolesPath, 'utf8'));
+        const adminWords = ['admin', 'administrator', 'owner', 'igazgató', 'tulajdonos'];
+        for (const [nick, entry] of Object.entries(roles || {})) {
+          const e: any = entry as any;
+          const candidates: string[] = [];
+          if (typeof e === 'string') candidates.push(e);
+          if (e && typeof e === 'object') {
+            if (typeof e.legacy === 'string') candidates.push(e.legacy);
+            if (Array.isArray(e.roles)) candidates.push(...e.roles.map((r: any) => String(r)));
+            if (typeof e.role === 'string') candidates.push(e.role);
+          }
+          if (candidates.some(c => adminWords.includes(c.trim().toLowerCase()))) mark(nick);
+        }
+      }
+    } catch (_) {}
+    ecosystemAdminCache = { at: nowMs, nicknames };
+    return nicknames;
+  } catch (_) {
+    return new Set<string>();
+  }
+}
+
+function isServerAdminOrOwner(player: Player): boolean {
+  try {
+    let config: any = null;
+    try { config = getConfigManager().getAll(); } catch (_) {}
+    if (isServerAdminOrOwnerFromConfig(player as any, config)) return true;
+    const nick = String((player as any).nickname || (player as any).name || '').trim().toLowerCase();
+    return !!nick && ecosystemAdminNicknames().has(nick);
+  } catch (error) {
+    console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] isServerAdminOrOwner failed:`, error);
+    return false;
+  }
+}
+
 function checkPermission(player: Player, permission: string | string[]): boolean {
+  if (isServerAdminOrOwner(player)) return true;
   const perms = getPlayerPermissions(player);
   const required = Array.isArray(permission) ? permission : [permission];
   return required.every(p => perms.includes(p) || perms.includes('discipline.admin.*'));
@@ -141,7 +222,7 @@ function linkPlayerCharacter(player: Player): Character | null {
     player.disciplineAccountId = character.accountId || undefined;
     player.disciplinePermissions = permissionService.getEffectivePermissions(character.id);
     player.disciplineRoles = characterService.getRoles(character.id).map(r => r.role);
-    player.disciplineIsAdmin = (player.disciplineRoles || []).includes('administrator');
+    player.disciplineIsAdmin = (player.disciplineRoles || []).includes('administrator') || isServerAdminOrOwner(player);
     return character;
   } catch (error) {
     console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] linkPlayerCharacter failed for ${player.nickname}:`, error);
@@ -207,269 +288,6 @@ Events.on('playerDisconnected', (player: Player, reason: string) => {
   console.log(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Player disconnected: ${player.nickname} (${reason})`);
 });
 
-Events.on('discipline:case:create', (player: Player, data: any) => {
-  if (!isInitialized) return;
-  
-  const character = getCharacterForPlayer(player);
-  if (!character) {
-    emitResponse(player, 'discipline:case:create', createErrorResponse('Character not found'));
-    return;
-  }
-
-  if (!checkPermission(player, 'discipline.case.create')) {
-    auditService.log({
-      action: 'unauthorized_access',
-      actorId: character.id,
-      actorName: `${character.firstName} ${character.lastName}`,
-      targetType: 'case',
-      targetId: null,
-      targetName: null,
-      details: { action: 'case_create', required: 'discipline.case.create' },
-      ipAddress: null,
-      userAgent: null
-    });
-    emitResponse(player, 'discipline:case:create', createErrorResponse('Insufficient permissions'));
-    return;
-  }
-
-  try {
-    const newCase = caseService.create({
-      title: data.title,
-      description: data.description,
-      caseType: data.caseType,
-      status: data.status || 'open',
-      priority: data.priority || 2,
-      reportedBy: character.id,
-      assignedTo: data.assignedTo || null,
-      subjectCharacterId: data.subjectCharacterId,
-      incidentDate: data.incidentDate || now(),
-      incidentLocation: data.incidentLocation || null,
-      isConfidential: data.isConfidential || false,
-      evidence: data.evidence || [],
-      tags: []
-    }, character.id, `${character.firstName} ${character.lastName}`);
-
-    emitResponse(player, 'discipline:case:create', createSuccessResponse(newCase, 'Case created successfully'));
-  } catch (error) {
-    emitResponse(player, 'discipline:case:create', createErrorResponse(error instanceof Error ? error.message : 'Failed to create case'));
-  }
-});
-
-Events.on('discipline:case:update', (player: Player, data: { id: string; updates: Partial<Case> }) => {
-  if (!isInitialized) return;
-  
-  const character = getCharacterForPlayer(player);
-  if (!character) {
-    emitResponse(player, 'discipline:case:update', createErrorResponse('Character not found'));
-    return;
-  }
-
-  const existingCase = caseService.findById(data.id);
-  if (!existingCase) {
-    emitResponse(player, 'discipline:case:update', createErrorResponse('Case not found'));
-    return;
-  }
-
-  const canUpdate = checkPermission(player, 'discipline.case.update') || 
-    (checkPermission(player, 'discipline.case.update_own') && existingCase.reportedBy === character.id);
-  
-  if (!canUpdate) {
-    emitResponse(player, 'discipline:case:update', createErrorResponse('Insufficient permissions'));
-    return;
-  }
-
-  try {
-    const updated = caseService.update(data.id, data.updates, character.id, `${character.firstName} ${character.lastName}`);
-    if (updated) {
-      emitResponse(player, 'discipline:case:update', createSuccessResponse(updated, 'Case updated successfully'));
-    } else {
-      emitResponse(player, 'discipline:case:update', createErrorResponse('Failed to update case'));
-    }
-  } catch (error) {
-    emitResponse(player, 'discipline:case:update', createErrorResponse(error instanceof Error ? error.message : 'Failed to update case'));
-  }
-});
-
-Events.on('discipline:case:assign', (player: Player, data: { id: string; assignedTo: string | null }) => {
-  if (!isInitialized) return;
-  
-  const character = getCharacterForPlayer(player);
-  if (!character) {
-    emitResponse(player, 'discipline:case:assign', createErrorResponse('Character not found'));
-    return;
-  }
-
-  if (!checkPermission(player, 'discipline.case.assign')) {
-    emitResponse(player, 'discipline:case:assign', createErrorResponse('Insufficient permissions'));
-    return;
-  }
-
-  const updated = caseService.assign(data.id, data.assignedTo, character.id, `${character.firstName} ${character.lastName}`);
-  if (updated) {
-    emitResponse(player, 'discipline:case:assign', createSuccessResponse(updated, 'Case assigned successfully'));
-  } else {
-    emitResponse(player, 'discipline:case:assign', createErrorResponse('Case not found'));
-  }
-});
-
-Events.on('discipline:case:close', (player: Player, data: { id: string; reason: string }) => {
-  if (!isInitialized) return;
-  
-  const character = getCharacterForPlayer(player);
-  if (!character) {
-    emitResponse(player, 'discipline:case:close', createErrorResponse('Character not found'));
-    return;
-  }
-
-  if (!checkPermission(player, 'discipline.case.close')) {
-    emitResponse(player, 'discipline:case:close', createErrorResponse('Insufficient permissions'));
-    return;
-  }
-
-  const updated = caseService.close(data.id, character.id, data.reason, character.id, `${character.firstName} ${character.lastName}`);
-  if (updated) {
-    emitResponse(player, 'discipline:case:close', createSuccessResponse(updated, 'Case closed successfully'));
-  } else {
-    emitResponse(player, 'discipline:case:close', createErrorResponse('Case not found'));
-  }
-});
-
-Events.on('discipline:witness:submit', (player: Player, data: any) => {
-  if (!isInitialized) return;
-  
-  const character = getCharacterForPlayer(player);
-  if (!character) {
-    emitResponse(player, 'discipline:witness:submit', createErrorResponse('Character not found'));
-    return;
-  }
-
-  if (!checkPermission(player, 'discipline.witness.submit')) {
-    emitResponse(player, 'discipline:witness:submit', createErrorResponse('Insufficient permissions'));
-    return;
-  }
-
-  try {
-    const witness = witnessService.submit({
-      caseId: data.caseId,
-      witnessCharacterId: character.id,
-      statement: data.statement,
-      status: data.status || 'pending'
-    }, character.id, `${character.firstName} ${character.lastName}`);
-
-    emitResponse(player, 'discipline:witness:submit', createSuccessResponse(witness, 'Witness statement submitted'));
-  } catch (error) {
-    emitResponse(player, 'discipline:witness:submit', createErrorResponse(error instanceof Error ? error.message : 'Failed to submit witness statement'));
-  }
-});
-
-Events.on('discipline:character:register', (player: Player, data: any) => {
-  if (!isInitialized) return;
-  
-  const character = getCharacterForPlayer(player);
-  if (!character) {
-    emitResponse(player, 'discipline:character:register', createErrorResponse('Character not found'));
-    return;
-  }
-
-  if (!checkPermission(player, 'discipline.character.register')) {
-    emitResponse(player, 'discipline:character:register', createErrorResponse('Insufficient permissions'));
-    return;
-  }
-
-  try {
-    const newCharacter = characterService.register({
-      serverId: data.serverId,
-      accountId: data.accountId || null,
-      firstName: data.firstName,
-      lastName: data.lastName,
-      house: data.house || null,
-      year: data.year || null,
-      bloodStatus: data.bloodStatus || null,
-      wandWood: data.wandWood || null,
-      wandCore: data.wandCore || null,
-      wandLength: data.wandLength || null,
-      patronus: data.patronus || null,
-      bio: data.bio || null,
-      avatarUrl: data.avatarUrl || null,
-      isActive: true,
-      createdBy: character.id
-    });
-
-    emitResponse(player, 'discipline:character:register', createSuccessResponse(newCharacter, 'Character registered successfully'));
-  } catch (error) {
-    emitResponse(player, 'discipline:character:register', createErrorResponse(error instanceof Error ? error.message : 'Failed to register character'));
-  }
-});
-
-Events.on('discipline:character:lookup', (player: Player, data: { query?: string; serverId?: string; id?: string }) => {
-  if (!isInitialized) return;
-  
-  const character = getCharacterForPlayer(player);
-  if (!character) {
-    emitResponse(player, 'discipline:character:lookup', createErrorResponse('Character not found'));
-    return;
-  }
-
-  if (!checkPermission(player, 'discipline.character.read')) {
-    emitResponse(player, 'discipline:character:lookup', createErrorResponse('Insufficient permissions'));
-    return;
-  }
-
-  let results: Character[] = [];
-  
-  if (data.id) {
-    const found = characterService.findById(data.id);
-    if (found) results = [found];
-  } else if (data.serverId) {
-    const found = characterService.findByServerId(data.serverId);
-    if (found) results = [found];
-  } else if (data.query) {
-    results = characterService.search(data.query);
-  } else {
-    results = characterService.list(true, 1, 50).data;
-  }
-
-  emitResponse(player, 'discipline:character:lookup', createSuccessResponse(results));
-});
-
-Events.on('discipline:permission:check', (player: Player, data: { permission: string | string[] }) => {
-  if (!isInitialized) return;
-  
-  const character = getCharacterForPlayer(player);
-  if (!character) {
-    emitResponse(player, 'discipline:permission:check', createErrorResponse('Character not found'));
-    return;
-  }
-
-  const result = checkPermission(player, data.permission);
-  emitResponse(player, 'discipline:permission:check', createSuccessResponse({ hasPermission: result }));
-});
-
-Events.on('discipline:admin:provision', (player: Player, data: { secret: string }) => {
-  if (!isInitialized) return;
-  
-  const character = getCharacterForPlayer(player);
-  if (!character) {
-    emitResponse(player, 'discipline:admin:provision', createErrorResponse('Character not found'));
-    return;
-  }
-
-  try {
-    const result = adminService.provisionAdmin(data.secret, character.id);
-    if (result.success) {
-      player.disciplineRoles = [...(player.disciplineRoles || []), 'administrator'];
-      player.disciplinePermissions = permissionService.getEffectivePermissions(character.id);
-      player.disciplineIsAdmin = true;
-      emitResponse(player, 'discipline:admin:provision', createSuccessResponse({ role: 'administrator' }, 'Administrator role granted'));
-    } else {
-      emitResponse(player, 'discipline:admin:provision', createErrorResponse(result.error || 'Provisioning failed'));
-    }
-  } catch (error) {
-    console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] discipline:admin:provision failed:`, error);
-    emitResponse(player, 'discipline:admin:provision', createErrorResponse(error instanceof Error ? error.message : 'Provisioning failed'));
-  }
-});
-
 Events.onClient('discipline:ui:action', (player: Player, raw: any) => {
   const action = parsePayload(raw);
   if (!action || !action.requestId) {
@@ -477,7 +295,7 @@ Events.onClient('discipline:ui:action', (player: Player, raw: any) => {
     return;
   }
   if (!isInitialized) {
-    emitResponse(player, action.requestId, createErrorResponse('Server not ready'));
+    emitResponse(player, action.requestId, createErrorResponse(t('server_not_ready', getLocale())));
     return;
   }
 
@@ -487,7 +305,7 @@ Events.onClient('discipline:ui:action', (player: Player, raw: any) => {
     character = linkPlayerCharacter(player);
   }
   if (!character) {
-    emitResponse(player, action.requestId, createErrorResponse('Character not found'));
+    emitResponse(player, action.requestId, createErrorResponse(t('character_not_found', getLocale())));
     return;
   }
 
@@ -505,7 +323,7 @@ function handleUIAction(player: Player, character: Character, action: { type: st
         emitResponse(player, action.requestId, createSuccessResponse(result));
       } catch (error) {
         console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] cases:list failed:`, error);
-        emitResponse(player, action.requestId, createErrorResponse(`Internal error: ${error instanceof Error ? error.message : 'Failed to list cases'}`));
+        emitResponse(player, action.requestId, createErrorResponse(t('internal_error', getLocale(), { message: error instanceof Error ? error.message : t('failed_list_cases', getLocale()) })));
       }
       break;
     }
@@ -515,13 +333,13 @@ function handleUIAction(player: Player, character: Character, action: { type: st
         emitResponse(player, action.requestId, createSuccessResponse(caseData));
       } catch (error) {
         console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] cases:get failed:`, error);
-        emitResponse(player, action.requestId, createErrorResponse(`Internal error: ${error instanceof Error ? error.message : 'Failed to load case'}`));
+        emitResponse(player, action.requestId, createErrorResponse(t('internal_error', getLocale(), { message: error instanceof Error ? error.message : t('failed_load_case', getLocale()) })));
       }
       break;
     }
     case 'cases:create': {
       if (!checkPermission(player, 'discipline.case.create')) {
-        emitResponse(player, action.requestId, createErrorResponse('Insufficient permissions'));
+        emitResponse(player, action.requestId, permDenied());
         return;
       }
       try {
@@ -541,34 +359,34 @@ function handleUIAction(player: Player, character: Character, action: { type: st
           tags: []
         }, character.id, `${character.firstName} ${character.lastName}`);
         broadcastCaseEvent(newCase, 'created');
-        emitResponse(player, action.requestId, createSuccessResponse(newCase, 'Case created'));
+        emitResponse(player, action.requestId, createSuccessResponse(newCase, t('case_created', getLocale())));
       } catch (error) {
         console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] cases:create failed:`, error);
-        const msg = error instanceof Error ? error.message : 'Failed to create case';
-        emitResponse(player, action.requestId, createErrorResponse(/FOREIGN KEY|constraint/i.test(msg) ? 'Invalid character reference - check subject and assignee character IDs' : msg));
+        const msg = error instanceof Error ? error.message : t('failed_create_case', getLocale());
+        emitResponse(player, action.requestId, createErrorResponse(/FOREIGN KEY|constraint/i.test(msg) ? t('invalid_character_reference', getLocale()) : localizeMessage(msg, getLocale())));
       }
       break;
     }
     case 'cases:update': {
       const existingCase = caseService.findById(action.payload.id);
       if (!existingCase) {
-        emitResponse(player, action.requestId, createErrorResponse('Case not found'));
+        emitResponse(player, action.requestId, createErrorResponse(t('case_not_found', getLocale())));
         return;
       }
       const canUpdate = checkPermission(player, 'discipline.case.update') || 
         (checkPermission(player, 'discipline.case.update_own') && existingCase.reportedBy === character.id);
       if (!canUpdate) {
-        emitResponse(player, action.requestId, createErrorResponse('Insufficient permissions'));
+        emitResponse(player, action.requestId, permDenied());
         return;
       }
       const updated = caseService.update(action.payload.id, action.payload.updates, character.id, `${character.firstName} ${character.lastName}`);
       if (updated) broadcastCaseEvent(updated, 'updated');
-      emitResponse(player, action.requestId, createSuccessResponse(updated, 'Case updated'));
+      emitResponse(player, action.requestId, createSuccessResponse(updated, t('case_updated', getLocale())));
       break;
     }
     case 'cases:assign': {
       if (!checkPermission(player, 'discipline.case.assign')) {
-        emitResponse(player, action.requestId, createErrorResponse('Insufficient permissions'));
+        emitResponse(player, action.requestId, permDenied());
         return;
       }
       try {
@@ -577,21 +395,21 @@ function handleUIAction(player: Player, character: Character, action: { type: st
         if (updated) {
           broadcastCaseEvent(updated, 'assigned', previousAssignee && previousAssignee !== action.payload.assignedTo ? [previousAssignee] : []);
         }
-        emitResponse(player, action.requestId, createSuccessResponse(updated, 'Case assigned'));
+        emitResponse(player, action.requestId, createSuccessResponse(updated, t('case_assigned', getLocale())));
       } catch (error) {
         console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] cases:assign failed:`, error);
-        const msg = error instanceof Error ? error.message : 'Failed to assign case';
-        emitResponse(player, action.requestId, createErrorResponse(/FOREIGN KEY|constraint/i.test(msg) ? 'Invalid character reference - check assignee character ID' : msg));
+        const msg = error instanceof Error ? error.message : t('failed_assign_case', getLocale());
+        emitResponse(player, action.requestId, createErrorResponse(/FOREIGN KEY|constraint/i.test(msg) ? t('invalid_assignee_reference', getLocale()) : localizeMessage(msg, getLocale())));
       }
       break;
     }
     case 'cases:close': {
       if (!checkPermission(player, 'discipline.case.close')) {
-        emitResponse(player, action.requestId, createErrorResponse('Insufficient permissions'));
+        emitResponse(player, action.requestId, permDenied());
         return;
       }
       const updated = caseService.close(action.payload.id, character.id, action.payload.reason, character.id, `${character.firstName} ${character.lastName}`);
-      emitResponse(player, action.requestId, createSuccessResponse(updated, 'Case closed'));
+      emitResponse(player, action.requestId, createSuccessResponse(updated, t('case_closed', getLocale())));
       break;
     }
     case 'witnesses:list': {
@@ -600,13 +418,13 @@ function handleUIAction(player: Player, character: Character, action: { type: st
         emitResponse(player, action.requestId, createSuccessResponse(witnesses));
       } catch (error) {
         console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] witnesses:list failed:`, error);
-        emitResponse(player, action.requestId, createErrorResponse(`Internal error: ${error instanceof Error ? error.message : 'Failed to list witnesses'}`));
+        emitResponse(player, action.requestId, createErrorResponse(t('internal_error', getLocale(), { message: error instanceof Error ? error.message : t('failed_list_witnesses', getLocale()) })));
       }
       break;
     }
     case 'witnesses:submit': {
       if (!checkPermission(player, 'discipline.witness.submit')) {
-        emitResponse(player, action.requestId, createErrorResponse('Insufficient permissions'));
+        emitResponse(player, action.requestId, permDenied());
         return;
       }
       try {
@@ -618,31 +436,44 @@ function handleUIAction(player: Player, character: Character, action: { type: st
         }, character.id, `${character.firstName} ${character.lastName}`);
         const submittedCase = caseService.findById(witness.caseId);
         if (submittedCase) broadcastCaseEvent(submittedCase, 'witness:added');
-        emitResponse(player, action.requestId, createSuccessResponse(witness, 'Witness submitted'));
+        emitResponse(player, action.requestId, createSuccessResponse(witness, t('witness_submitted', getLocale())));
       } catch (error) {
-        emitResponse(player, action.requestId, createErrorResponse(error instanceof Error ? error.message : 'Failed to submit witness'));
+        emitResponse(player, action.requestId, createErrorResponse(localizeMessage(error instanceof Error ? error.message : t('failed_submit_witness', getLocale()), getLocale())));
       }
       break;
     }
     case 'characters:me': {
       try {
+        const locale = getLocale();
+        const serverAdmin = isServerAdminOrOwner(player);
+        const roles = characterService.getRoles(character.id).map(r => r.role);
+        const isAdmin = serverAdmin || roles.includes('administrator');
+        const permissions = isAdmin
+          ? Object.values(DISCIPLINE_CONSTANTS.PERMISSIONS)
+          : permissionService.getEffectivePermissions(character.id);
         emitResponse(player, action.requestId, createSuccessResponse({
           id: character.id,
           firstName: character.firstName,
           lastName: character.lastName,
           house: character.house,
           year: character.year,
-          isActive: character.isActive
+          isActive: character.isActive,
+          isAdmin,
+          isServerAdmin: serverAdmin,
+          roles,
+          permissions,
+          locale,
+          strings: LOCALES[locale]
         }));
       } catch (error) {
         console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] characters:me failed:`, error);
-        emitResponse(player, action.requestId, createErrorResponse(`Internal error: ${error instanceof Error ? error.message : 'Failed to load character'}`));
+        emitResponse(player, action.requestId, createErrorResponse(t('internal_error', getLocale(), { message: error instanceof Error ? error.message : t('failed_load_character', getLocale()) })));
       }
       break;
     }
     case 'characters:search': {
       if (!checkPermission(player, 'discipline.character.read')) {
-        emitResponse(player, action.requestId, createErrorResponse('Insufficient permissions'));
+        emitResponse(player, action.requestId, permDenied());
         return;
       }
       const results = action.payload.query ? characterService.search(action.payload.query) : characterService.list(true, 1, 50).data;
@@ -651,7 +482,7 @@ function handleUIAction(player: Player, character: Character, action: { type: st
     }
     case 'audit:list': {
       if (!checkPermission(player, 'discipline.admin.audit_read')) {
-        emitResponse(player, action.requestId, createErrorResponse('Insufficient permissions'));
+        emitResponse(player, action.requestId, permDenied());
         return;
       }
       try {
@@ -659,48 +490,48 @@ function handleUIAction(player: Player, character: Character, action: { type: st
         emitResponse(player, action.requestId, createSuccessResponse(result));
       } catch (error) {
         console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] audit:list failed:`, error);
-        emitResponse(player, action.requestId, createErrorResponse(`Internal error: ${error instanceof Error ? error.message : 'Failed to load audit log'}`));
+        emitResponse(player, action.requestId, createErrorResponse(t('internal_error', getLocale(), { message: error instanceof Error ? error.message : t('failed_load_audit', getLocale()) })));
       }
       break;
     }
     case 'permissions:grant': {
       if (!checkPermission(player, 'discipline.permission.grant')) {
-        emitResponse(player, action.requestId, createErrorResponse('Insufficient permissions'));
+        emitResponse(player, action.requestId, permDenied());
         return;
       }
       const grant = permissionService.grantPermission(action.payload.characterId, action.payload.permission, character.id, action.payload.expiresAt, action.payload.reason);
-      emitResponse(player, action.requestId, createSuccessResponse(grant, 'Permission granted'));
+      emitResponse(player, action.requestId, createSuccessResponse(grant, t('permission_granted', getLocale())));
       break;
     }
     case 'permissions:revoke': {
       if (!checkPermission(player, 'discipline.permission.revoke')) {
-        emitResponse(player, action.requestId, createErrorResponse('Insufficient permissions'));
+        emitResponse(player, action.requestId, permDenied());
         return;
       }
       const success = permissionService.revokePermission(action.payload.characterId, action.payload.permission);
-      emitResponse(player, action.requestId, createSuccessResponse({ success }, 'Permission revoked'));
+      emitResponse(player, action.requestId, createSuccessResponse({ success }, t('permission_revoked', getLocale())));
       break;
     }
     case 'roles:assign': {
       if (!checkPermission(player, 'discipline.permission.grant')) {
-        emitResponse(player, action.requestId, createErrorResponse('Insufficient permissions'));
+        emitResponse(player, action.requestId, permDenied());
         return;
       }
       const assignment = permissionService.assignRole(action.payload.characterId, action.payload.role, character.id, action.payload.expiresAt, action.payload.reason);
-      emitResponse(player, action.requestId, createSuccessResponse(assignment, 'Role assigned'));
+      emitResponse(player, action.requestId, createSuccessResponse(assignment, t('role_assigned', getLocale())));
       break;
     }
     case 'roles:revoke': {
       if (!checkPermission(player, 'discipline.permission.revoke')) {
-        emitResponse(player, action.requestId, createErrorResponse('Insufficient permissions'));
+        emitResponse(player, action.requestId, permDenied());
         return;
       }
       const success = permissionService.revokeRole(action.payload.characterId, action.payload.role);
-      emitResponse(player, action.requestId, createSuccessResponse({ success }, 'Role revoked'));
+      emitResponse(player, action.requestId, createSuccessResponse({ success }, t('role_revoked', getLocale())));
       break;
     }
     default:
-      emitResponse(player, action.requestId, createErrorResponse(`Unknown action: ${action.type}`));
+      emitResponse(player, action.requestId, createErrorResponse(t('unknown_action', getLocale(), { action: action.type })));
   }
 }
 
@@ -797,9 +628,9 @@ Events.on('chatCommand', (player: Player, _message: string, command: string, arg
     case 'cases':
       if (args[1] === 'list') {
         const result = caseService.list({}, 1, 10);
-        let msg = `Cases (${result.total} total):\n`;
+        let msg = `${t('chat_cases_header', getLocale(), { total: result.total })}\n`;
         for (const c of result.data) {
-          msg += `#${c.caseNumber} - ${c.title} [${c.status}]\n`;
+          msg += `#${c.caseNumber} - ${c.title} [${c.status}]${c.subjectName ? ` - ${c.subjectName}` : ''}\n`;
         }
         player.sendChat(msg);
       }
@@ -808,27 +639,32 @@ Events.on('chatCommand', (player: Player, _message: string, command: string, arg
       const character = getCharacterForPlayer(player);
       if (!character) {
         console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] /discipline link failed for ${player.nickname}`);
-        player.sendChat('Failed: Character not found - see server log');
+        player.sendChat(t('chat_link_failed', getLocale()));
         break;
       }
       const roles = characterService.getRoles(character.id).map(r => r.role);
-      player.sendChat(`Linked character: ${character.firstName} ${character.lastName} (${character.id}) roles: ${roles.join(', ') || 'none'}`);
+      const linkLocale = getLocale();
+      player.sendChat(t('chat_linked', linkLocale, { name: `${character.firstName} ${character.lastName}`, id: character.id, roles: roles.join(', ') || t('chat_no_roles', linkLocale) }));
       break;
     }
     case 'provision':
       if (args[1] === 'create') {
+        if (!isServerAdminOrOwner(player) && !checkPermission(player, 'discipline.admin.provision')) {
+          player.sendChat(t('chat_provision_denied', getLocale()));
+          break;
+        }
         try {
           const provision = adminService.createProvisionSecret(24);
-          player.sendChat(`Admin provisioning secret: ${provision.secret} (expires in 24h)`);
+          player.sendChat(t('chat_provision_created', getLocale(), { secret: provision.secret }));
         } catch (error) {
           console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] provision create failed:`, error);
-          player.sendChat('Failed: could not create provisioning secret (see server log)');
+          player.sendChat(t('chat_provision_create_failed', getLocale()));
         }
       } else if (args[1]) {
         const character = getCharacterForPlayer(player);
         if (!character) {
           console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] provision redeem without linked character for ${player.nickname}`);
-          player.sendChat('Failed: Character not found - wait a moment after joining, then try again');
+          player.sendChat(t('chat_provision_no_character', getLocale()));
           break;
         }
         try {
@@ -838,22 +674,24 @@ Events.on('chatCommand', (player: Player, _message: string, command: string, arg
             player.disciplinePermissions = permissionService.getEffectivePermissions(character.id);
             player.disciplineIsAdmin = true;
           }
-          player.sendChat(result.success ? 'Administrator role granted!' : `Failed: ${result.error}`);
+          player.sendChat(result.success ? t('administrator_role_granted', getLocale()) : t('chat_provision_failed_with_error', getLocale(), { error: localizeMessage(result.error || t('provisioning_failed', getLocale()), getLocale()) }));
         } catch (error) {
           console.error(`[${DISCIPLINE_CONSTANTS.RESOURCE_NAME}] provision redeem failed:`, error);
-          player.sendChat(`Failed: ${error instanceof Error ? error.message : 'Provisioning failed'}`);
+          player.sendChat(t('chat_provision_failed_with_error', getLocale(), { error: localizeMessage(error instanceof Error ? error.message : t('provisioning_failed', getLocale()), getLocale()) }));
         }
       } else {
-        player.sendChat('Usage: /discipline provision <secret> (create one with /discipline provision create)');
+        player.sendChat(t('chat_provision_usage', getLocale()));
       }
       break;
     case 'help':
-    default:
-      player.sendChat('/discipline ui - Open disciplinary UI');
-      player.sendChat('/discipline cases list - List recent cases');
-      player.sendChat('/discipline provision create - Create admin provisioning secret');
-      player.sendChat('/discipline provision <secret> - Use provisioning secret');
-      player.sendChat('/discipline link - Link (or show) your discipline character');
+    default: {
+      const helpLocale = getLocale();
+      player.sendChat(t('chat_help_ui', helpLocale));
+      player.sendChat(t('chat_help_cases', helpLocale));
+      player.sendChat(t('chat_help_provision_create', helpLocale));
+      player.sendChat(t('chat_help_provision', helpLocale));
+      player.sendChat(t('chat_help_link', helpLocale));
       break;
+    }
   }
 });

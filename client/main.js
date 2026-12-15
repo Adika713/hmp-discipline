@@ -312,4 +312,3 @@ function registerKeybinds() {
     });
 }
 console.log(`[${constants_1.DISCIPLINE_CONSTANTS.RESOURCE_NAME}] Client script loaded`);
-//# sourceMappingURL=main.js.map

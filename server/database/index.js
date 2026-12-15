@@ -14,9 +14,22 @@ async function loadSqlJs() {
             const initSqlJs = await import('sql.js');
             SQL = await initSqlJs.default();
         }
-        catch (error) {
-            console.error('[hmp-hogwarts-discipline] Failed to load sql.js:', error);
-            throw new Error('sql.js failed to load');
+        catch (primaryError) {
+            // Plug-and-play fallback: vendored sql.js shipped inside the resource
+            // (vendor/sql.js/), used when node_modules is absent (fresh clone).
+            try {
+                const vendorDir = (0, path_1.join)(__dirname, '..', '..', 'vendor', 'sql.js');
+                const vendored = require((0, path_1.join)(vendorDir, 'sql-wasm.js'));
+                const factory = vendored && vendored.default ? vendored.default : vendored;
+                SQL = await factory({
+                    locateFile: (file) => (0, path_1.join)(vendorDir, file)
+                });
+                console.log('[hmp-hogwarts-discipline] Loaded vendored sql.js (vendor/sql.js)');
+            }
+            catch (error) {
+                console.error('[hmp-hogwarts-discipline] Failed to load sql.js:', primaryError, error);
+                throw new Error('sql.js failed to load');
+            }
         }
     }
 }
@@ -274,4 +287,3 @@ async function closeDatabase() {
         instance = null;
     }
 }
-//# sourceMappingURL=index.js.map

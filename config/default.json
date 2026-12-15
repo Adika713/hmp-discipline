@@ -1,6 +1,6 @@
 {
   "database": {
-    "filename": "F:/HogwartsRP/ArcaneMPServer/data/hmp-hogwarts-discipline.db",
+    "filename": "hmp-hogwarts-discipline.db",
     "enableWAL": true,
     "busyTimeout": 5000,
     "migrationsTable": "schema_migrations"
@@ -10,11 +10,14 @@
     "host": "0.0.0.0",
     "resourceName": "hmp-hogwarts-discipline"
   },
+  "locale": "hu",
+  "serverAdmins": [],
+  "serverAdminGroups": [],
   "ui": {
     "enabled": true,
     "defaultPage": "dashboard",
     "theme": "system",
-    "language": "en",
+    "language": "hu",
     "requestTimeoutMs": 30000
   },
   "broadcast": {

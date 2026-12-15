@@ -1144,14 +1144,14 @@
       <div class="logo">
         <div class="logo-icon"></div>
         <div class="logo-text">
-          <span class="logo-title">Hogwarts Disciplinary System</span>
-          <span class="logo-subtitle">Ministry of Magic • Department of Magical Law Enforcement</span>
+          <span class="logo-title" data-i18n="app_title">Hogwarts Fegyelmi Rendszer</span>
+          <span class="logo-subtitle" data-i18n="app_subtitle">Mágiaügyi Minisztérium • Mágiai Rendészeti Főosztály</span>
         </div>
       </div>
       <div class="header-actions">
         <div class="user-info" id="userInfo">
           <div class="user-avatar" id="userAvatar">?</div>
-          <span id="userName">Loading...</span>
+          <span id="userName">Betöltés...</span>
         </div>
         <button class="btn-icon" id="sidebarToggle" aria-label="Toggle navigation">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1167,7 +1167,7 @@
     <main class="main">
       <nav class="sidebar" id="sidebar">
         <div class="nav-section">
-          <div class="nav-section-title">Main</div>
+          <div class="nav-section-title" data-i18n="nav_main">Főmenü</div>
           <button class="nav-item active" data-page="dashboard">
             <span class="icon">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1177,7 +1177,7 @@
                 <rect x="14" y="14" width="7" height="7" rx="1"></rect>
               </svg>
             </span>
-            Dashboard
+            <span data-i18n="nav_dashboard">Vezérlőpult</span>
           </button>
           <button class="nav-item" data-page="cases">
             <span class="icon">
@@ -1189,7 +1189,7 @@
                 <polyline points="10 9 9 9 8 9"></polyline>
               </svg>
             </span>
-            Cases
+            <span data-i18n="nav_cases">Ügyek</span>
             <span class="nav-badge" id="casesCount">0</span>
           </button>
           <button class="nav-item" data-page="witnesses">
@@ -1201,12 +1201,12 @@
                 <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
               </svg>
             </span>
-            Witnesses
+            <span data-i18n="nav_witnesses">Tanúk</span>
           </button>
         </div>
         <div class="nav-section">
-          <div class="nav-section-title">Characters</div>
-          <button class="nav-item" data-page="characters">
+          <div class="nav-section-title" data-i18n="nav_characters_section">Karakterek</div>
+          <button class="nav-item" data-page="characters" id="navCharacters" style="display:none">
             <span class="icon">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
@@ -1215,28 +1215,19 @@
                 <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
               </svg>
             </span>
-            Characters
+            <span data-i18n="nav_characters">Karakterek</span>
           </button>
         </div>
-        <div class="nav-section">
-          <div class="nav-section-title">Administration</div>
-          <button class="nav-item" data-page="permissions">
-            <span class="icon">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-              </svg>
-            </span>
-            Permissions
-          </button>
-          <button class="nav-item" data-page="audit">
+        <div class="nav-section" id="navAdminSection" style="display:none">
+          <div class="nav-section-title" data-i18n="nav_administration">Adminisztráció</div>
+          <button class="nav-item" data-page="audit" id="navAudit">
             <span class="icon">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
                 <polyline points="22 4 12 14.01 9 11.01"></polyline>
               </svg>
             </span>
-            Audit Log
+            <span data-i18n="nav_audit">Napló</span>
           </button>
         </div>
       </nav>
@@ -1245,7 +1236,7 @@
         <div class="page-header">
           <h1 class="page-title" id="pageTitle">
             <span class="icon" id="pageIcon"></span>
-            <span id="pageTitleText">Dashboard</span>
+            <span id="pageTitleText">Vezérlőpult</span>
           </h1>
           <div class="page-actions" id="pageActions"></div>
         </div>
@@ -1257,8 +1248,8 @@
           <div class="card-content" id="cardContent">
             <div class="empty-state animate-in">
               <div class="icon">⚖️</div>
-              <h3>Welcome to the Disciplinary System</h3>
-              <p>Manage cases, witnesses, and character records for Hogwarts School of Witchcraft and Wizardry.</p>
+              <h3 data-i18n="welcome_title">Üdvözöl a Fegyelmi Rendszer</h3>
+              <p data-i18n="welcome_text">Ügyek, tanúvallomások és karakterrekordok kezelése a Roxfort Boszorkány- és Varázslóképző Iskolában.</p>
             </div>
           </div>
         </div>
@@ -1287,6 +1278,66 @@
     // Mirrors ui.requestTimeoutMs in config/default.json (the CEF page cannot
     // read the server config file directly, so keep this value in sync).
     const REQUEST_TIMEOUT_MS = 30000;
+
+    // Hungarian strings are embedded as the default (config locale "hu").
+    // When the server config locale is "en", characters:me delivers the
+    // English dictionary and applyStrings() switches every label.
+    const HU_STRINGS = {"insufficient_permissions":"Nincs megfelelő jogosultságod","character_not_found":"Karakter nem található","case_not_found":"Ügy nem található","server_not_ready":"A szerver még nem állt készen","reporter_not_found":"A bejelentő karakter nem található","subject_not_found":"Az érintett karakter nem található","assignee_not_found":"A felelősként kijelölt karakter nem található","subject_required":"Az érintett karakter megadása kötelező","ambiguous_character":"Több karakter is megfelel ennek a névnek ({names}). Kérlek, add meg a teljes nevet vagy a karakter-azonosítót.","invalid_character_reference":"Érvénytelen karakterhivatkozás - ellenőrizd az érintett és a felelős azonosítóját","invalid_assignee_reference":"Érvénytelen karakterhivatkozás - ellenőrizd a felelős azonosítóját","invalid_character_reference_generic":"Érvénytelen karakterhivatkozás - ellenőrizd a karakter-azonosítót","title_required":"Az ügy címe kötelező","title_too_long":"Az ügy címe legfeljebb {max} karakter lehet","description_required":"Az ügy leírása kötelező","description_too_long":"Az ügy leírása legfeljebb {max} karakter lehet","case_type_invalid":"Érvényes ügytípus megadása kötelező","witness_required":"A tanúvallomás szövege kötelező","witness_too_long":"A tanúvallomás legfeljebb {max} karakter lehet","case_id_required":"Ügyazonosító megadása kötelező","witness_character_required":"A tanú karakterazonosítója kötelező","first_name_required":"Keresztnév megadása kötelező","first_name_too_long":"A keresztnév legfeljebb {max} karakter lehet","last_name_required":"Vezetéknév megadása kötelező","last_name_too_long":"A vezetéknév legfeljebb {max} karakter lehet","bio_too_long":"Az életrajz legfeljebb {max} karakter lehet","internal_error":"Belső hiba: {message}","unknown_action":"Ismeretlen művelet: {action}","case_created":"Ügy létrehozva","case_created_successfully":"Ügy sikeresen létrehozva","case_updated":"Ügy frissítve","case_updated_successfully":"Ügy sikeresen frissítve","case_assigned":"Ügy hozzárendelve","case_assigned_successfully":"Ügy sikeresen hozzárendelve","case_closed":"Ügy lezárva","case_closed_successfully":"Ügy sikeresen lezárva","witness_submitted":"Tanúvallomás elküldve","witness_statement_submitted":"Tanúvallomás elküldve","permission_granted":"Jogosultság megadva","permission_revoked":"Jogosultság visszavonva","role_assigned":"Szerepkör kiosztva","role_revoked":"Szerepkör visszavonva","administrator_role_granted":"Adminisztrátor szerepkör megadva","provisioning_failed":"A provisionálás sikertelen","provision_already_used":"Ezt a provisionálási titkot már felhasználták","failed_create_case":"Nem sikerült létrehozni az ügyet","failed_update_case":"Nem sikerült frissíteni az ügyet","failed_assign_case":"Nem sikerült hozzárendelni az ügyet","failed_close_case":"Nem sikerült lezárni az ügyet","failed_submit_witness":"Nem sikerült elküldeni a tanúvallomást","failed_submit_witness_statement":"Nem sikerült elküldeni a tanúvallomást","failed_register_character":"Nem sikerült regisztrálni a karaktert","character_registered":"Karakter sikeresen regisztrálva","failed_list_cases":"Nem sikerült betölteni az ügyeket","failed_load_case":"Nem sikerült betölteni az ügyet","failed_list_witnesses":"Nem sikerült betölteni a tanúvallomásokat","failed_load_character":"Nem sikerült betölteni a karaktert","failed_load_audit":"Nem sikerült betölteni a naplót","chat_link_failed":"Sikertelen: a karakter nem található - részletek a szerver naplójában","chat_linked":"Összekapcsolt karakter: {name} ({id}) szerepkörök: {roles}","chat_no_roles":"nincs","chat_provision_created":"Admin provisionálási titok: {secret} (24 órán belül lejár)","chat_provision_create_failed":"Sikertelen: nem sikerült létrehozni a provisionálási titkot (lásd a szerver naplóját)","chat_provision_no_character":"Sikertelen: a karakter nem található - várj egy kicsit a csatlakozás után, majd próbáld újra","chat_provision_denied":"Sikertelen: nincs jogosultságod provisionálási titok létrehozásához","chat_provision_failed":"Sikertelen: a provisionálás nem sikerült","chat_provision_failed_with_error":"Sikertelen: {error}","chat_provision_usage":"Használat: /discipline provision <titok> (titok létrehozása: /discipline provision create)","chat_cases_header":"Ügyek (összesen {total}):","chat_help_ui":"/discipline ui - Fegyelmi felület megnyitása","chat_help_cases":"/discipline cases list - Legutóbbi ügyek listázása","chat_help_provision_create":"/discipline provision create - Admin provisionálási titok létrehozása","chat_help_provision":"/discipline provision <titok> - Provisionálási titok felhasználása","chat_help_link":"/discipline link - Saját fegyelmi karakter összekapcsolása (vagy megjelenítése)","app_title":"Hogwarts Fegyelmi Rendszer","app_subtitle":"Mágiaügyi Minisztérium • Mágiai Rendészeti Főosztály","loading":"Betöltés...","loading_short":"Betöltés","unknown":"Ismeretlen","nav_toggle":"Navigáció váltása","close_window":"Ablak bezárása","nav_main":"Főmenü","nav_dashboard":"Vezérlőpult","nav_cases":"Ügyek","nav_witnesses":"Tanúk","nav_characters_section":"Karakterek","nav_characters":"Karakterek","nav_administration":"Adminisztráció","nav_audit":"Napló","welcome_title":"Üdvözöl a Fegyelmi Rendszer","welcome_text":"Ügyek, tanúvallomások és karakterrekordok kezelése a Roxfort Boszorkány- és Varázslóképző Iskolában.","error_title":"Hiba","success_title":"Siker","info_title":"Információ","stat_total_cases":"Összes ügy","stat_open_cases":"Nyitott ügyek","stat_my_cases":"Saját ügyeim","stat_characters":"Karakterek","recent_cases":"Legutóbbi ügyek","th_case_number":"Ügyszám","th_title":"Cím","th_type":"Típus","th_status":"Állapot","th_priority":"Súlyosság","th_date":"Dátum","th_subject":"Érintett","th_assigned":"Felelős","th_actions":"Műveletek","th_name":"Név","th_house":"Ház","th_year":"Évfolyam","th_roles":"Szerepkörök","th_time":"Időpont","th_action":"Művelet","th_actor":"Végrehajtó","th_target":"Cél","th_details":"Részletek","no_cases_found":"Nem található ügy","no_characters_found":"Nem található karakter","no_audit_entries":"Nincs naplóbejegyzés","view_all_cases":"Összes ügy megtekintése","previous":"Előző","next":"Következő","page_of":"{page}. oldal / {totalPages} ({total} összesen)","failed_dashboard_title":"Nem sikerült betölteni a vezérlőpultot","failed_dashboard_text":"Kérlek, próbáld újra egy pillanat múlva.","failed_load_dashboard_data":"Nem sikerült betölteni a vezérlőpult adatait","failed_load_dashboard":"Nem sikerült betölteni a vezérlőpultot","failed_load_cases_title":"Nem sikerült betölteni az ügyeket","failed_load_cases":"Nem sikerült betölteni az ügyeket","failed_load_characters_title":"Nem sikerült betölteni a karaktereket","failed_load_characters":"Nem sikerült betölteni a karaktereket","failed_load_audit_title":"Nem sikerült betölteni a naplót","failed_load_witnesses":"Nem sikerült betölteni a tanúvallomásokat","active":"Aktív","inactive":"Inaktív","role_student_default":"Diák","search_characters_placeholder":"Karakterek keresése...","select_case":"Ügy kiválasztása","choose_case":"Válassz ügyet...","witness_select_title":"Válassz ügyet","witness_select_text":"Válassz ügyet a legördülő listából a tanúvallomások megtekintéséhez és kezeléséhez.","no_witness_statements_title":"Nincsenek tanúvallomások","no_witness_statements_text":"Ehhez az ügyhöz még nem küldtek be tanúvallomást.","no_witness_yet":"Még nincsenek tanúvallomások","verified":"Ellenőrizve","verified_at":"Ellenőrizve: {time}","disputed":"Vitatható","case_details":"Ügy részletei","actions":"Műveletek","description":"Leírás","evidence":"Bizonyítékok","witness_statements":"Tanúvallomások","meta_type":"Típus","meta_status":"Állapot","meta_priority":"Súlyosság","meta_reported":"Bejelentve","label_case_number":"Ügyszám","label_subject":"Érintett","label_reporter":"Bejelentő","label_assignee":"Felelős","label_incident_date":"Esemény dátuma","label_location":"Helyszín","label_confidential":"Bizalmas","label_closed":"Lezárva","label_closed_by":"Lezárta","label_reason":"Indoklás","not_specified":"Nincs megadva","yes":"Igen","no":"Nem","submitted_by":"Beküldte: {name}","verified_suffix":"Ellenőrizve","close_case":"Ügy lezárása","assign":"Hozzárendelés","edit":"Szerkesztés","add_witness":"Tanú hozzáadása","failed_load_case_title":"Nem sikerült betölteni az ügyet","create_case_title":"Új ügy létrehozása","edit_case_title":"Ügy szerkesztése","assign_case_title":"Ügy hozzárendelése","close_case_title":"Ügy lezárása","add_witness_title":"Tanúvallomás hozzáadása","character_profile_title":"Karakterprofil","cancel":"Mégse","save_changes":"Módosítások mentése","create_case_btn":"Ügy létrehozása","assign_btn":"Hozzárendelés","close_case_btn":"Ügy lezárása","submit_statement_btn":"Vallomás beküldése","close_btn":"Bezárás","new_case":"Új ügy","form_title":"Cím","form_title_placeholder":"Rövid ügynév","form_description":"Leírás","form_description_placeholder":"Az eset részletes leírása","form_case_type":"Ügytípus","form_select_type":"Válassz típust","form_priority":"Súlyosság","form_subject":"Érintett karakter (azonosító vagy név)","form_subject_placeholder":"Karakter-azonosító vagy név, pl. Harry Potter","form_incident_date":"Esemény dátuma","form_location":"Helyszín","form_location_placeholder":"Hol történt?","form_confidential":"Bizalmas ügy","form_status":"Állapot","form_assign_to":"Felelős (karakter-azonosító vagy név)","form_assign_placeholder":"Hagyd üresen a kijelölés törléséhez","form_closure_reason":"Lezárás indoklása","form_closure_reason_placeholder":"Indokold meg az ügy lezárását","form_your_statement":"A vallomásod","form_statement_placeholder":"Írd le, amit láttál...","type_academic_misconduct":"Tanulmányi vétség","type_behavioral":"Viselkedési vétség","type_curfew_violation":"Kijárási tilalom megszegése","type_forbidden_magic":"Tiltott mágia használata","type_harassment":"Zaklatás","type_property_damage":"Tulajdonrongálás","type_restricted_area":"Korlátozott területre belépés","type_substance":"Szerhasználat","type_theft":"Lopás","type_unspecified":"Nincs megadva","type_other":"Egyéb","prio_1":"Alacsony (1)","prio_2":"Normál (2)","prio_3":"Magas (3)","prio_4":"Kritikus (4)","prio_5":"Sürgős (5)","status_open":"Nyitott","status_under_review":"Felülvizsgálat alatt","status_investigating":"Kivizsgálás alatt","status_hearing_scheduled":"Tárgyalás kitűzve","status_hearing_complete":"Tárgyalás lezárva","status_closed":"Lezárt","status_appealed":"Fellebbezés alatt","status_archived":"Archivált","status_pending":"Függőben","status_verified":"Ellenőrizve","status_disputed":"Vitatható","status_retracted":"Visszavonva","profile_house":"Ház","profile_house_not_sorted":"Nincs házba sorolva","profile_year":"Évfolyam","profile_blood_status":"Vérállapot","profile_status":"Állapot","profile_wand":"Pálca","profile_patronus":"Patrónus","profile_biography":"Életrajz","view_title_attr":"Megtekintés","edit_title_attr":"Szerkesztés","toast_case_created":"Ügy sikeresen létrehozva","toast_case_updated":"Ügy frissítve","toast_case_assigned":"Ügy hozzárendelve","toast_case_closed":"Ügy lezárva","toast_witness_submitted":"Tanúvallomás elküldve","toast_assignment_changed":"Az ügy hozzárendelése megváltozott","toast_could_not_load_profile":"Nem sikerült betölteni a karakterprofilodat","toast_request_timeout":"Időtúllépés a kérésnél","just_now":"Épp most","minutes_ago":"{n} perce","hours_ago":"{n} órája","days_ago":"{n} napja","no_permission_page":"Nincs jogosultságod ennek az oldalnak a megtekintéséhez."};
+    let STRINGS = HU_STRINGS;
+    let currentLocale = 'hu';
+
+    function t(key, params) {
+      let s = (STRINGS && STRINGS[key]) || HU_STRINGS[key] || key;
+      if (params) {
+        for (const [name, value] of Object.entries(params)) {
+          s = s.split(`{${name}}`).join(String(value));
+        }
+      }
+      return s;
+    }
+
+    function applyStrings(strings, locale) {
+      if (strings && typeof strings === 'object') STRINGS = strings;
+      if (locale) currentLocale = locale;
+      document.querySelectorAll('[data-i18n]').forEach((el) => {
+        const v = STRINGS[el.dataset.i18n];
+        if (v) el.textContent = v;
+      });
+      document.querySelectorAll('[data-i18n-ph]').forEach((el) => {
+        const v = STRINGS[el.dataset.i18nPh];
+        if (v) el.placeholder = v;
+      });
+      const userNameEl = document.getElementById('userName');
+      if (userNameEl && (userNameEl.textContent === 'Loading...' || userNameEl.textContent === 'Betöltés...')) {
+        userNameEl.textContent = STRINGS.loading || userNameEl.textContent;
+      }
+    }
+
+    function can(permission) {
+      const perms = (state.currentUser && state.currentUser.permissions) || [];
+      return perms.includes(permission) || perms.includes('discipline.admin.*');
+    }
+
+    function isPermError(result) {
+      return !!result && (result.code === 'insufficient_permissions' || /jogosultság|permission/i.test(String(result.error || '')));
+    }
+
+    function statusLabel(status) {
+      const key = 'status_' + status;
+      const v = STRINGS[key];
+      return v || String(status || '').replace('_', ' ');
+    }
+
+    function caseTypeLabel(caseType) {
+      const key = 'type_' + caseType;
+      const v = STRINGS[key];
+      return v || String(caseType || '').replace('_', ' ');
+    }
+
+    function priorityLabel(priority) {
+      const key = 'prio_' + priority;
+      return STRINGS[key] || ('P' + priority);
+    }
 
     // Global state
     const state = {
@@ -1344,7 +1395,7 @@
         const timer = setTimeout(() => {
           window.removeEventListener('discipline:ui:response', handler);
           pendingPageRequests.delete(requestId);
-          resolve({ success: false, error: 'Request timeout' });
+          resolve({ success: false, error: t('toast_request_timeout') });
         }, REQUEST_TIMEOUT_MS);
 
         pendingPageRequests.set(requestId, { handler, timer });
@@ -1444,7 +1495,7 @@
 
     function formatDate(timestamp) {
       if (!timestamp) return '—';
-      return new Date(timestamp).toLocaleDateString('en-GB', {
+      return new Date(timestamp).toLocaleDateString(currentLocale === 'en' ? 'en-GB' : 'hu-HU', {
         day: '2-digit',
         month: 'short',
         year: 'numeric',
@@ -1459,11 +1510,11 @@
       const minutes = Math.floor(diff / 60000);
       const hours = Math.floor(diff / 3600000);
       const days = Math.floor(diff / 86400000);
-      
-      if (minutes < 1) return 'Just now';
-      if (minutes < 60) return `${minutes}m ago`;
-      if (hours < 24) return `${hours}h ago`;
-      if (days < 7) return `${days}d ago`;
+
+      if (minutes < 1) return t('just_now');
+      if (minutes < 60) return t('minutes_ago', { n: minutes });
+      if (hours < 24) return t('hours_ago', { n: hours });
+      if (days < 7) return t('days_ago', { n: days });
       return formatDate(timestamp);
     }
 
@@ -1480,21 +1531,29 @@
       dashboard: async () => {
         showLoading(true);
         try {
+          const canReadCharacters = can('discipline.character.read');
           const [casesResult, charactersResult] = await Promise.all([
             api.cases.list({}, 1, 5),
-            api.characters.search('')
+            canReadCharacters ? api.characters.search('') : Promise.resolve({ success: false, code: 'insufficient_permissions' })
           ]);
 
-          if (!casesResult.success || !charactersResult.success) {
-            showNotification('error', 'Error', (!casesResult.success ? casesResult.error : charactersResult.error) || 'Failed to load dashboard data');
-            document.getElementById('cardContent').innerHTML = '<div class="empty-state animate-in"><h3>Failed to load dashboard</h3><p>Please try again in a moment.</p></div>';
+          if (!casesResult.success) {
+            if (!isPermError(casesResult)) {
+              showNotification('error', t('error_title'), casesResult.error || t('failed_load_dashboard_data'));
+            }
+            document.getElementById('cardContent').innerHTML = `<div class="empty-state animate-in"><h3>${escapeHtml(t('failed_dashboard_title'))}</h3><p>${escapeHtml(t('failed_dashboard_text'))}</p></div>`;
             return;
+          }
+          const charactersOk = charactersResult.success;
+          if (!charactersOk && !isPermError(charactersResult)) {
+            showNotification('error', t('error_title'), charactersResult.error || t('failed_load_dashboard_data'));
           }
 
           const casesPage = casesResult.data || {};
           const cases = casesPage.data || [];
           const openCases = cases.filter(c => c.status !== 'closed' && c.status !== 'archived').length;
           const myCases = cases.filter(c => c.reportedBy === state.currentUser?.id).length;
+          const charactersCount = charactersOk ? (charactersResult.data?.length || 0) : '—';
 
           const html = `
             <div class="dashboard-grid">
@@ -1503,44 +1562,45 @@
                   <div class="stat-icon">📋</div>
                   <div class="stat-info">
                     <div class="stat-value">${casesPage.total || 0}</div>
-                    <div class="stat-label">Total Cases</div>
+                    <div class="stat-label">${escapeHtml(t('stat_total_cases'))}</div>
                   </div>
                 </div>
                 <div class="stat-card animate-in delay-1">
                   <div class="stat-icon">🔍</div>
                   <div class="stat-info">
                     <div class="stat-value">${openCases}</div>
-                    <div class="stat-label">Open Cases</div>
+                    <div class="stat-label">${escapeHtml(t('stat_open_cases'))}</div>
                   </div>
                 </div>
                 <div class="stat-card animate-in delay-2">
                   <div class="stat-icon">👤</div>
                   <div class="stat-info">
                     <div class="stat-value">${myCases}</div>
-                    <div class="stat-label">My Cases</div>
+                    <div class="stat-label">${escapeHtml(t('stat_my_cases'))}</div>
                   </div>
                 </div>
                 <div class="stat-card animate-in delay-3">
                   <div class="stat-icon">👥</div>
                   <div class="stat-info">
-                    <div class="stat-value">${charactersResult.data?.length || 0}</div>
-                    <div class="stat-label">Characters</div>
+                    <div class="stat-value">${charactersCount}</div>
+                    <div class="stat-label">${escapeHtml(t('stat_characters'))}</div>
                   </div>
                 </div>
               </div>
 
               <div class="recent-cases">
-                <h3 class="section-title">Recent Cases</h3>
+                <h3 class="section-title">${escapeHtml(t('recent_cases'))}</h3>
                 <div class="table-container">
                   <table>
                     <thead>
                       <tr>
-                        <th>Case #</th>
-                        <th>Title</th>
-                        <th>Type</th>
-                        <th>Status</th>
-                        <th>Priority</th>
-                        <th>Date</th>
+                        <th>${escapeHtml(t('th_case_number'))}</th>
+                        <th>${escapeHtml(t('th_title'))}</th>
+                        <th>${escapeHtml(t('th_subject'))}</th>
+                        <th>${escapeHtml(t('th_type'))}</th>
+                        <th>${escapeHtml(t('th_status'))}</th>
+                        <th>${escapeHtml(t('th_priority'))}</th>
+                        <th>${escapeHtml(t('th_date'))}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1548,16 +1608,17 @@
                         <tr onclick="viewCase('${c.id}')" style="cursor: pointer;">
                           <td><strong>${c.caseNumber}</strong></td>
                           <td>${escapeHtml(c.title)}</td>
-                          <td>${escapeHtml(c.caseType.replace('_', ' '))}</td>
-                          <td><span class="status-badge ${getStatusClass(c.status)}">${c.status.replace('_', ' ')}</span></td>
-                          <td><span class="priority-badge ${getPriorityClass(c.priority)}">P${c.priority}</span></td>
+                          <td>${escapeHtml(c.subjectName || c.subjectCharacterId)}</td>
+                          <td>${escapeHtml(caseTypeLabel(c.caseType))}</td>
+                          <td><span class="status-badge ${getStatusClass(c.status)}">${escapeHtml(statusLabel(c.status))}</span></td>
+                          <td><span class="priority-badge ${getPriorityClass(c.priority)}">${escapeHtml(priorityLabel(c.priority))}</span></td>
                           <td>${formatRelativeTime(c.createdAt)}</td>
                         </tr>
-                      `).join('') || '<tr><td colspan="6" style="text-align:center; padding:2rem; color:var(--ink-light);">No cases found</td></tr>'}
+                      `).join('') || `<tr><td colspan="7" style="text-align:center; padding:2rem; color:var(--ink-light);">${escapeHtml(t('no_cases_found'))}</td></tr>`}
                     </tbody>
                   </table>
                 </div>
-                ${casesPage.total > 5 ? `<div style="text-align:center; margin-top:1rem;"><button class="btn btn-secondary" onclick="navigateTo('cases')">View All Cases</button></div>` : ''}
+                ${casesPage.total > 5 ? `<div style="text-align:center; margin-top:1rem;"><button class="btn btn-secondary" onclick="navigateTo('cases')">${escapeHtml(t('view_all_cases'))}</button></div>` : ''}
               </div>
             </div>
           `;
@@ -1565,7 +1626,7 @@
           document.getElementById('cardContent').innerHTML = html;
           addDashboardStyles();
         } catch (error) {
-          showNotification('error', 'Error', 'Failed to load dashboard');
+          showNotification('error', t('error_title'), t('failed_load_dashboard'));
         } finally {
           showLoading(false);
         }
@@ -1576,8 +1637,12 @@
         try {
           const result = await api.cases.list({}, page, 25);
           if (!result.success) {
-            showNotification('error', 'Error', result.error || 'Failed to load cases');
-            document.getElementById('cardContent').innerHTML = '<div class="empty-state animate-in"><h3>Failed to load cases</h3><p>Please try again in a moment.</p></div>';
+            if (isPermError(result)) {
+              document.getElementById('cardContent').innerHTML = `<div class="empty-state animate-in"><h3>${escapeHtml(t('failed_load_cases_title'))}</h3><p>${escapeHtml(t('no_permission_page'))}</p></div>`;
+            } else {
+              showNotification('error', t('error_title'), result.error || t('failed_load_cases'));
+              document.getElementById('cardContent').innerHTML = `<div class="empty-state animate-in"><h3>${escapeHtml(t('failed_load_cases_title'))}</h3><p>${escapeHtml(t('failed_dashboard_text'))}</p></div>`;
+            }
             return;
           }
           const pageData = result.data || {};
@@ -1589,15 +1654,15 @@
                 <table>
                   <thead>
                     <tr>
-                      <th>Case #</th>
-                      <th>Title</th>
-                      <th>Type</th>
-                      <th>Subject</th>
-                      <th>Status</th>
-                      <th>Priority</th>
-                      <th>Assigned</th>
-                      <th>Date</th>
-                      <th>Actions</th>
+                      <th>${escapeHtml(t('th_case_number'))}</th>
+                      <th>${escapeHtml(t('th_title'))}</th>
+                      <th>${escapeHtml(t('th_type'))}</th>
+                      <th>${escapeHtml(t('th_subject'))}</th>
+                      <th>${escapeHtml(t('th_status'))}</th>
+                      <th>${escapeHtml(t('th_priority'))}</th>
+                      <th>${escapeHtml(t('th_assigned'))}</th>
+                      <th>${escapeHtml(t('th_date'))}</th>
+                      <th>${escapeHtml(t('th_actions'))}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1605,32 +1670,32 @@
                       <tr>
                         <td><strong>${c.caseNumber}</strong></td>
                         <td>${escapeHtml(c.title)}</td>
-                        <td>${escapeHtml(c.caseType.replace('_', ' '))}</td>
-                        <td>${c.subjectCharacterId}</td>
-                        <td><span class="status-badge ${getStatusClass(c.status)}">${c.status.replace('_', ' ')}</span></td>
-                        <td><span class="priority-badge ${getPriorityClass(c.priority)}">P${c.priority}</span></td>
-                        <td>${c.assignedTo || '—'}</td>
+                        <td>${escapeHtml(caseTypeLabel(c.caseType))}</td>
+                        <td title="${escapeHtml(c.subjectCharacterId || '')}">${escapeHtml(c.subjectName || c.subjectCharacterId)}</td>
+                        <td><span class="status-badge ${getStatusClass(c.status)}">${escapeHtml(statusLabel(c.status))}</span></td>
+                        <td><span class="priority-badge ${getPriorityClass(c.priority)}">${escapeHtml(priorityLabel(c.priority))}</span></td>
+                        <td title="${escapeHtml(c.assignedTo || '')}">${escapeHtml(c.assigneeName || '—')}</td>
                         <td>${formatRelativeTime(c.createdAt)}</td>
                         <td>
-                          <button class="btn-icon" onclick="viewCase('${c.id}')" title="View">👁️</button>
-                          <button class="btn-icon" onclick="editCase('${c.id}')" title="Edit">✏️</button>
+                          <button class="btn-icon" onclick="viewCase('${c.id}')" title="${escapeHtml(t('view_title_attr'))}">👁️</button>
+                          <button class="btn-icon" onclick="editCase('${c.id}')" title="${escapeHtml(t('edit_title_attr'))}">✏️</button>
                         </td>
                       </tr>
-                    `).join('') || '<tr><td colspan="9" style="text-align:center; padding:2rem; color:var(--ink-light);">No cases found</td></tr>'}
+                    `).join('') || `<tr><td colspan="9" style="text-align:center; padding:2rem; color:var(--ink-light);">${escapeHtml(t('no_cases_found'))}</td></tr>`}
                   </tbody>
                 </table>
               </div>
               <div class="pagination">
-                <button class="pagination-btn" onclick="loadCasesPage(${page - 1})" ${page <= 1 ? 'disabled' : ''}>Previous</button>
-                <span class="pagination-info">Page ${pageData.page} of ${pageData.totalPages} (${pageData.total} total)</span>
-                <button class="pagination-btn" onclick="loadCasesPage(${page + 1})" ${page >= pageData.totalPages ? 'disabled' : ''}>Next</button>
+                <button class="pagination-btn" onclick="loadCasesPage(${page - 1})" ${page <= 1 ? 'disabled' : ''}>${escapeHtml(t('previous'))}</button>
+                <span class="pagination-info">${escapeHtml(t('page_of', { page: pageData.page, totalPages: pageData.totalPages, total: pageData.total }))}</span>
+                <button class="pagination-btn" onclick="loadCasesPage(${page + 1})" ${page >= pageData.totalPages ? 'disabled' : ''}>${escapeHtml(t('next'))}</button>
               </div>
             </div>
           `;
 
           document.getElementById('cardContent').innerHTML = html;
         } catch (error) {
-          showNotification('error', 'Error', 'Failed to load cases');
+          showNotification('error', t('error_title'), t('failed_load_cases'));
         } finally {
           showLoading(false);
         }
@@ -1642,24 +1707,24 @@
           if (state.cases.length === 0) {
             await api.cases.list({}, 1, 100).then(r => {
               state.cases = (r.data && r.data.data) || [];
-              if (!r.success) showNotification('error', 'Error', r.error || 'Failed to load cases');
+              if (!r.success && !isPermError(r)) showNotification('error', t('error_title'), r.error || t('failed_load_cases'));
             });
           }
 
           const html = `
             <div class="witnesses-page">
               <div class="form-group">
-                <label class="form-label">Select Case</label>
+                <label class="form-label">${escapeHtml(t('select_case'))}</label>
                 <select class="form-select" id="witnessCaseSelect" onchange="loadWitnesses()">
-                  <option value="">Choose a case...</option>
-                  ${state.cases.map(c => `<option value="${c.id}">${c.caseNumber} - ${escapeHtml(c.title)}</option>`).join('')}
+                  <option value="">${escapeHtml(t('choose_case'))}</option>
+                  ${state.cases.map(c => `<option value="${c.id}">${c.caseNumber} - ${escapeHtml(c.title)}${c.subjectName ? ` (${escapeHtml(c.subjectName)})` : ''}</option>`).join('')}
                 </select>
               </div>
               <div id="witnessesList">
                 <div class="empty-state">
                   <div class="icon">📝</div>
-                  <h3>Select a Case</h3>
-                  <p>Choose a case from the dropdown to view and manage witness statements.</p>
+                  <h3>${escapeHtml(t('witness_select_title'))}</h3>
+                  <p>${escapeHtml(t('witness_select_text'))}</p>
                 </div>
               </div>
             </div>
@@ -1667,7 +1732,7 @@
 
           document.getElementById('cardContent').innerHTML = html;
         } catch (error) {
-          showNotification('error', 'Error', 'Failed to load witnesses');
+          showNotification('error', t('error_title'), t('failed_load_witnesses'));
         } finally {
           showLoading(false);
         }
@@ -1678,8 +1743,12 @@
         try {
           const result = await api.characters.search('');
           if (!result.success) {
-            showNotification('error', 'Error', result.error || 'Failed to load characters');
-            document.getElementById('cardContent').innerHTML = '<div class="empty-state animate-in"><h3>Failed to load characters</h3><p>Please try again in a moment.</p></div>';
+            if (isPermError(result)) {
+              document.getElementById('cardContent').innerHTML = `<div class="empty-state animate-in"><h3>${escapeHtml(t('failed_load_characters_title'))}</h3><p>${escapeHtml(t('no_permission_page'))}</p></div>`;
+            } else {
+              showNotification('error', t('error_title'), result.error || t('failed_load_characters'));
+              document.getElementById('cardContent').innerHTML = `<div class="empty-state animate-in"><h3>${escapeHtml(t('failed_load_characters_title'))}</h3><p>${escapeHtml(t('failed_dashboard_text'))}</p></div>`;
+            }
             return;
           }
           state.characters = result.data || [];
@@ -1687,18 +1756,18 @@
           const html = `
             <div class="characters-page">
               <div class="form-group" style="margin-bottom: 1rem;">
-                <input type="text" class="form-input" placeholder="Search characters..." id="characterSearch" oninput="debounce(searchCharacters, 300)(this.value)">
+                <input type="text" class="form-input" placeholder="${escapeHtml(t('search_characters_placeholder'))}" id="characterSearch" oninput="debounce(searchCharacters, 300)(this.value)">
               </div>
               <div class="table-container">
                 <table>
                   <thead>
                     <tr>
-                      <th>Name</th>
-                      <th>House</th>
-                      <th>Year</th>
-                      <th>Status</th>
-                      <th>Roles</th>
-                      <th>Actions</th>
+                      <th>${escapeHtml(t('th_name'))}</th>
+                      <th>${escapeHtml(t('th_house'))}</th>
+                      <th>${escapeHtml(t('th_year'))}</th>
+                      <th>${escapeHtml(t('th_status'))}</th>
+                      <th>${escapeHtml(t('th_roles'))}</th>
+                      <th>${escapeHtml(t('th_actions'))}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1707,13 +1776,13 @@
                         <td><strong>${escapeHtml(c.firstName)} ${escapeHtml(c.lastName)}</strong></td>
                         <td>${escapeHtml(c.house || '—')}</td>
                         <td>${c.year || '—'}</td>
-                        <td><span class="status-badge ${c.isActive ? 'status-open' : 'status-closed'}">${c.isActive ? 'Active' : 'Inactive'}</span></td>
-                        <td>${c.roles?.join(', ') || 'Student'}</td>
+                        <td><span class="status-badge ${c.isActive ? 'status-open' : 'status-closed'}">${escapeHtml(c.isActive ? t('active') : t('inactive'))}</span></td>
+                        <td>${escapeHtml(c.roles?.join(', ') || t('role_student_default'))}</td>
                         <td>
-                          <button class="btn-icon" onclick="viewCharacter('${c.id}')" title="View">👁️</button>
+                          <button class="btn-icon" onclick="viewCharacter('${c.id}')" title="${escapeHtml(t('view_title_attr'))}">👁️</button>
                         </td>
                       </tr>
-                    `).join('') || '<tr><td colspan="6" style="text-align:center; padding:2rem; color:var(--ink-light);">No characters found</td></tr>'}
+                    `).join('') || `<tr><td colspan="6" style="text-align:center; padding:2rem; color:var(--ink-light);">${escapeHtml(t('no_characters_found'))}</td></tr>`}
                   </tbody>
                 </table>
               </div>
@@ -1722,21 +1791,10 @@
 
           document.getElementById('cardContent').innerHTML = html;
         } catch (error) {
-          showNotification('error', 'Error', 'Failed to load characters');
+          showNotification('error', t('error_title'), t('failed_load_characters'));
         } finally {
           showLoading(false);
         }
-      },
-
-      permissions: async () => {
-        showNotification('info', 'Coming Soon', 'Permissions management will be available in a future update');
-        document.getElementById('cardContent').innerHTML = `
-          <div class="empty-state animate-in">
-            <div class="icon">🔐</div>
-            <h3>Permissions Management</h3>
-            <p>Manage character roles and permissions. This feature is under development.</p>
-          </div>
-        `;
       },
 
       audit: async (page = 1) => {
@@ -1744,8 +1802,12 @@
         try {
           const result = await api.audit.list({}, page, 50);
           if (!result.success) {
-            showNotification('error', 'Error', result.error || 'Failed to load audit log');
-            document.getElementById('cardContent').innerHTML = '<div class="empty-state animate-in"><h3>Failed to load audit log</h3><p>Please try again in a moment.</p></div>';
+            if (isPermError(result)) {
+              document.getElementById('cardContent').innerHTML = `<div class="empty-state animate-in"><h3>${escapeHtml(t('failed_load_audit_title'))}</h3><p>${escapeHtml(t('no_permission_page'))}</p></div>`;
+            } else {
+              showNotification('error', t('error_title'), result.error || t('failed_load_audit'));
+              document.getElementById('cardContent').innerHTML = `<div class="empty-state animate-in"><h3>${escapeHtml(t('failed_load_audit_title'))}</h3><p>${escapeHtml(t('failed_dashboard_text'))}</p></div>`;
+            }
             return;
           }
           const pageData = result.data || {};
@@ -1756,11 +1818,11 @@
                 <table>
                   <thead>
                     <tr>
-                      <th>Time</th>
-                      <th>Action</th>
-                      <th>Actor</th>
-                      <th>Target</th>
-                      <th>Details</th>
+                      <th>${escapeHtml(t('th_time'))}</th>
+                      <th>${escapeHtml(t('th_action'))}</th>
+                      <th>${escapeHtml(t('th_actor'))}</th>
+                      <th>${escapeHtml(t('th_target'))}</th>
+                      <th>${escapeHtml(t('th_details'))}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1772,21 +1834,21 @@
                         <td>${log.targetType ? `${log.targetType}: ${escapeHtml(log.targetName || log.targetId || '—')}` : '—'}</td>
                         <td><pre style="font-size:0.7rem; max-width:300px; overflow:auto;">${escapeHtml(JSON.stringify(log.details, null, 2))}</pre></td>
                       </tr>
-                    `).join('') || '<tr><td colspan="5" style="text-align:center; padding:2rem; color:var(--ink-light);">No audit entries found</td></tr>'}
+                    `).join('') || `<tr><td colspan="5" style="text-align:center; padding:2rem; color:var(--ink-light);">${escapeHtml(t('no_audit_entries'))}</td></tr>`}
                   </tbody>
                 </table>
               </div>
               <div class="pagination">
-                <button class="pagination-btn" onclick="loadAuditPage(${page - 1})" ${page <= 1 ? 'disabled' : ''}>Previous</button>
-                <span class="pagination-info">Page ${pageData.page} of ${pageData.totalPages} (${pageData.total} total)</span>
-                <button class="pagination-btn" onclick="loadAuditPage(${page + 1})" ${page >= pageData.totalPages ? 'disabled' : ''}>Next</button>
+                <button class="pagination-btn" onclick="loadAuditPage(${page - 1})" ${page <= 1 ? 'disabled' : ''}>${escapeHtml(t('previous'))}</button>
+                <span class="pagination-info">${escapeHtml(t('page_of', { page: pageData.page, totalPages: pageData.totalPages, total: pageData.total }))}</span>
+                <button class="pagination-btn" onclick="loadAuditPage(${page + 1})" ${page >= pageData.totalPages ? 'disabled' : ''}>${escapeHtml(t('next'))}</button>
               </div>
             </div>
           `;
 
           document.getElementById('cardContent').innerHTML = html;
         } catch (error) {
-          showNotification('error', 'Error', 'Failed to load audit log');
+          showNotification('error', t('error_title'), t('failed_load_audit'));
         } finally {
           showLoading(false);
         }
@@ -1802,12 +1864,11 @@
       });
 
       const pageConfig = {
-        dashboard: { title: 'Dashboard', icon: '⚖️', actions: '' },
-        cases: { title: 'Cases', icon: '📋', actions: '<button class="btn btn-primary" onclick="openCreateCaseModal()">New Case</button>' },
-        witnesses: { title: 'Witnesses', icon: '📝', actions: '' },
-        characters: { title: 'Characters', icon: '👥', actions: '' },
-        permissions: { title: 'Permissions', icon: '🔐', actions: '' },
-        audit: { title: 'Audit Log', icon: '📜', actions: '' }
+        dashboard: { title: t('nav_dashboard'), icon: '⚖️', actions: '' },
+        cases: { title: t('nav_cases'), icon: '📋', actions: can('discipline.case.create') ? `<button class="btn btn-primary" onclick="openCreateCaseModal()">${escapeHtml(t('new_case'))}</button>` : '' },
+        witnesses: { title: t('nav_witnesses'), icon: '📝', actions: '' },
+        characters: { title: t('nav_characters'), icon: '👥', actions: '' },
+        audit: { title: t('nav_audit'), icon: '📜', actions: '' }
       };
 
       const config = pageConfig[page] || { title: page, icon: '📄', actions: '' };
@@ -1836,7 +1897,7 @@
         ]);
         if (!result.success || !result.data) {
           if (state.currentCaseId === id) state.currentCaseId = null;
-          showNotification('error', 'Error', 'Case not found');
+          showNotification('error', t('error_title'), (result && result.error) || t('case_not_found'));
           return;
         }
 
@@ -1850,29 +1911,29 @@
                   <div class="case-number">${c.caseNumber}</div>
                   <h2 style="font-family:'Cinzel',serif; font-size:1.5rem; margin-top:0.5rem;">${escapeHtml(c.title)}</h2>
                   <div class="case-meta">
-                    <span class="meta-item"><strong>Type:</strong> ${escapeHtml(c.caseType.replace('_', ' '))}</span>
-                    <span class="meta-item"><strong>Status:</strong> <span class="status-badge ${getStatusClass(c.status)}">${c.status.replace('_', ' ')}</span></span>
-                    <span class="meta-item"><strong>Priority:</strong> <span class="priority-badge ${getPriorityClass(c.priority)}">P${c.priority}</span></span>
-                    <span class="meta-item"><strong>Reported:</strong> ${formatDate(c.createdAt)}</span>
+                    <span class="meta-item"><strong>${escapeHtml(t('meta_type'))}:</strong> ${escapeHtml(caseTypeLabel(c.caseType))}</span>
+                    <span class="meta-item"><strong>${escapeHtml(t('meta_status'))}:</strong> <span class="status-badge ${getStatusClass(c.status)}">${escapeHtml(statusLabel(c.status))}</span></span>
+                    <span class="meta-item"><strong>${escapeHtml(t('meta_priority'))}:</strong> <span class="priority-badge ${getPriorityClass(c.priority)}">${escapeHtml(priorityLabel(c.priority))}</span></span>
+                    <span class="meta-item"><strong>${escapeHtml(t('meta_reported'))}:</strong> ${formatDate(c.createdAt)}</span>
                   </div>
                 </div>
               </div>
 
               <div class="case-description">
-                <h3 style="font-family:'Cinzel',serif; margin-bottom:0.75rem; color:var(--gold);">Description</h3>
+                <h3 style="font-family:'Cinzel',serif; margin-bottom:0.75rem; color:var(--gold);">${escapeHtml(t('description'))}</h3>
                 <p style="white-space:pre-wrap;">${escapeHtml(c.description)}</p>
               </div>
 
               ${c.evidence && c.evidence.length > 0 ? `
                 <div class="case-evidence">
-                  <h3 style="font-family:'Cinzel',serif; color:var(--gold);">Evidence</h3>
+                  <h3 style="font-family:'Cinzel',serif; color:var(--gold);">${escapeHtml(t('evidence'))}</h3>
                   ${c.evidence.map(e => `
                     <div class="evidence-item">
                       <div class="evidence-icon">${getEvidenceIcon(e.type)}</div>
                       <div class="evidence-info">
                         <div class="evidence-type">${e.type}</div>
                         <div class="evidence-desc">${escapeHtml(e.description)}</div>
-                        <div class="evidence-meta">Submitted by ${e.submittedBy} • ${formatRelativeTime(e.submittedAt)} ${e.isVerified ? '✓ Verified' : ''}</div>
+                        <div class="evidence-meta">${escapeHtml(t('submitted_by', { name: e.submittedBy }))} • ${formatRelativeTime(e.submittedAt)} ${e.isVerified ? '✓ ' + escapeHtml(t('verified_suffix')) : ''}</div>
                       </div>
                     </div>
                   `).join('')}
@@ -1880,35 +1941,43 @@
               ` : ''}
 
               <div class="case-witnesses">
-                <h3 style="font-family:'Cinzel',serif; color:var(--gold); margin-bottom:1rem;">Witness Statements</h3>
+                <h3 style="font-family:'Cinzel',serif; color:var(--gold); margin-bottom:1rem;">${escapeHtml(t('witness_statements'))}</h3>
                 <div id="caseWitnesses"></div>
               </div>
             </div>
 
             <div class="case-sidebar">
               <div class="sidebar-card">
-                <div class="sidebar-card-title">Case Details</div>
-                <div class="detail-row"><span class="detail-label">Case Number</span><span class="detail-value">${c.caseNumber}</span></div>
-                <div class="detail-row"><span class="detail-label">Subject</span><span class="detail-value">${c.subjectCharacterId}</span></div>
-                <div class="detail-row"><span class="detail-label">Incident Date</span><span class="detail-value">${formatDate(c.incidentDate)}</span></div>
-                <div class="detail-row"><span class="detail-label">Location</span><span class="detail-value">${escapeHtml(c.incidentLocation || 'Not specified')}</span></div>
-                <div class="detail-row"><span class="detail-label">Confidential</span><span class="detail-value">${c.isConfidential ? 'Yes' : 'No'}</span></div>
+                <div class="sidebar-card-title">${escapeHtml(t('case_details'))}</div>
+                <div class="detail-row"><span class="detail-label">${escapeHtml(t('label_case_number'))}</span><span class="detail-value">${c.caseNumber}</span></div>
+                <div class="detail-row"><span class="detail-label">${escapeHtml(t('label_subject'))}</span><span class="detail-value" title="${escapeHtml(c.subjectCharacterId || '')}">${escapeHtml(c.subjectName || c.subjectCharacterId)}</span></div>
+                <div class="detail-row"><span class="detail-label">${escapeHtml(t('label_reporter'))}</span><span class="detail-value" title="${escapeHtml(c.reportedBy || '')}">${escapeHtml(c.reporterName || c.reportedBy)}</span></div>
+                <div class="detail-row"><span class="detail-label">${escapeHtml(t('label_assignee'))}</span><span class="detail-value" title="${escapeHtml(c.assignedTo || '')}">${escapeHtml(c.assigneeName || '—')}</span></div>
+                <div class="detail-row"><span class="detail-label">${escapeHtml(t('label_incident_date'))}</span><span class="detail-value">${formatDate(c.incidentDate)}</span></div>
+                <div class="detail-row"><span class="detail-label">${escapeHtml(t('label_location'))}</span><span class="detail-value">${escapeHtml(c.incidentLocation || t('not_specified'))}</span></div>
+                <div class="detail-row"><span class="detail-label">${escapeHtml(t('label_confidential'))}</span><span class="detail-value">${escapeHtml(c.isConfidential ? t('yes') : t('no'))}</span></div>
                 ${c.closedAt ? `
-                  <div class="detail-row"><span class="detail-label">Closed</span><span class="detail-value">${formatDate(c.closedAt)}</span></div>
-                  <div class="detail-row"><span class="detail-label">Closed By</span><span class="detail-value">${c.closedBy}</span></div>
-                  <div class="detail-row"><span class="detail-label">Reason</span><span class="detail-value">${escapeHtml(c.closureReason || '—')}</span></div>
+                  <div class="detail-row"><span class="detail-label">${escapeHtml(t('label_closed'))}</span><span class="detail-value">${formatDate(c.closedAt)}</span></div>
+                  <div class="detail-row"><span class="detail-label">${escapeHtml(t('label_closed_by'))}</span><span class="detail-value" title="${escapeHtml(c.closedBy || '')}">${escapeHtml(c.closedByName || c.closedBy || '—')}</span></div>
+                  <div class="detail-row"><span class="detail-label">${escapeHtml(t('label_reason'))}</span><span class="detail-value">${escapeHtml(c.closureReason || '—')}</span></div>
                 ` : ''}
               </div>
 
               <div class="sidebar-card">
-                <div class="sidebar-card-title">Actions</div>
+                <div class="sidebar-card-title">${escapeHtml(t('actions'))}</div>
                 <div style="display:flex; flex-direction:column; gap:0.5rem;">
-                  ${c.status !== 'closed' && c.status !== 'archived' ? `
-                    <button class="btn btn-primary" onclick="closeCase('${c.id}')">Close Case</button>
-                    <button class="btn btn-secondary" onclick="openAssignCaseModal('${c.id}')">Assign</button>
+                  ${c.status !== 'closed' && c.status !== 'archived' && can('discipline.case.close') ? `
+                    <button class="btn btn-primary" onclick="closeCase('${c.id}')">${escapeHtml(t('close_case'))}</button>
                   ` : ''}
-                  <button class="btn btn-secondary" onclick="editCase('${c.id}')">Edit</button>
-                  <button class="btn btn-secondary" onclick="openAddWitnessModal('${c.id}')">Add Witness</button>
+                  ${c.status !== 'closed' && c.status !== 'archived' && can('discipline.case.assign') ? `
+                    <button class="btn btn-secondary" onclick="openAssignCaseModal('${c.id}')">${escapeHtml(t('assign'))}</button>
+                  ` : ''}
+                  ${(can('discipline.case.update') || (can('discipline.case.update_own') && c.reportedBy === state.currentUser?.id)) ? `
+                    <button class="btn btn-secondary" onclick="editCase('${c.id}')">${escapeHtml(t('edit'))}</button>
+                  ` : ''}
+                  ${can('discipline.witness.submit') ? `
+                    <button class="btn btn-secondary" onclick="openAddWitnessModal('${c.id}')">${escapeHtml(t('add_witness'))}</button>
+                  ` : ''}
                 </div>
               </div>
             </div>
@@ -1920,11 +1989,14 @@
         // Witnesses were fetched in parallel with the case above
         if (witnessesResult.success && witnessesResult.data) {
           renderWitnesses(witnessesResult.data);
+        } else if (isPermError(witnessesResult)) {
+          renderWitnesses([]);
         } else {
-          showNotification('error', 'Error', witnessesResult.error || 'Failed to load witnesses');
+          showNotification('error', t('error_title'), witnessesResult.error || t('failed_load_witnesses'));
+          renderWitnesses([]);
         }
       } catch (error) {
-        showNotification('error', 'Error', 'Failed to load case');
+        showNotification('error', t('error_title'), t('failed_load_case_title'));
       } finally {
         showLoading(false);
       }
@@ -1933,25 +2005,28 @@
     function renderWitnesses(witnesses) {
       const container = document.getElementById('caseWitnesses');
       if (!container) return;
-      
+
       if (witnesses.length === 0) {
-        container.innerHTML = '<p style="color:var(--ink-light); font-style:italic; text-align:center; padding:2rem;">No witness statements yet</p>';
+        container.innerHTML = `<p style="color:var(--ink-light); font-style:italic; text-align:center; padding:2rem;">${escapeHtml(t('no_witness_yet'))}</p>`;
         return;
       }
 
-      container.innerHTML = witnesses.map(w => `
+      container.innerHTML = witnesses.map(w => {
+        const wName = w.witnessName || w.witnessCharacterId || '?';
+        return `
         <div class="witness-item">
-          <div class="witness-avatar">${w.witnessCharacterId?.charAt(0) || '?'}</div>
+          <div class="witness-avatar">${escapeHtml(String(wName).charAt(0) || '?')}</div>
           <div class="witness-info">
-            <div class="witness-name">${escapeHtml(w.witnessCharacterId)}</div>
+            <div class="witness-name">${escapeHtml(wName)}</div>
             <div class="witness-statement">${escapeHtml(w.statement.substring(0, 150))}${w.statement.length > 150 ? '...' : ''}</div>
             <div style="font-size:0.7rem; color:var(--ink-light); margin-top:0.25rem;">
-              <span class="status-badge ${getStatusClass(w.status)}">${w.status}</span>
+              <span class="status-badge ${getStatusClass(w.status)}">${escapeHtml(statusLabel(w.status))}</span>
               ${formatRelativeTime(w.submittedAt)}
             </div>
           </div>
         </div>
-      `).join('');
+      `;
+      }).join('');
     }
 
     function getEvidenceIcon(type) {
@@ -1967,69 +2042,69 @@
     }
 
     window.openCreateCaseModal = () => {
-      openModal('Create New Case', `
+      openModal(t('create_case_title'), `
         <form id="createCaseForm">
           <div class="form-group">
-            <label class="form-label">Title</label>
-            <input type="text" class="form-input" name="title" required maxlength="128" placeholder="Brief case title">
+            <label class="form-label">${escapeHtml(t('form_title'))}</label>
+            <input type="text" class="form-input" name="title" required maxlength="128" placeholder="${escapeHtml(t('form_title_placeholder'))}">
           </div>
           <div class="form-group">
-            <label class="form-label">Description</label>
-            <textarea class="form-textarea" name="description" required maxlength="4096" placeholder="Detailed description of the incident"></textarea>
+            <label class="form-label">${escapeHtml(t('form_description'))}</label>
+            <textarea class="form-textarea" name="description" required maxlength="4096" placeholder="${escapeHtml(t('form_description_placeholder'))}"></textarea>
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label class="form-label">Case Type</label>
+              <label class="form-label">${escapeHtml(t('form_case_type'))}</label>
               <select class="form-select" name="caseType" required>
-                <option value="">Select type</option>
-                <option value="academic_misconduct">Academic Misconduct</option>
-                <option value="behavioral">Behavioral</option>
-                <option value="curfew_violation">Curfew Violation</option>
-                <option value="forbidden_magic">Forbidden Magic</option>
-                <option value="harassment">Harassment</option>
-                <option value="property_damage">Property Damage</option>
-                <option value="restricted_area">Restricted Area</option>
-                <option value="substance">Substance</option>
-                <option value="theft">Theft</option>
-                <option value="unspecified">Unspecified</option>
-                <option value="other">Other</option>
+                <option value="">${escapeHtml(t('form_select_type'))}</option>
+                <option value="academic_misconduct">${escapeHtml(t('type_academic_misconduct'))}</option>
+                <option value="behavioral">${escapeHtml(t('type_behavioral'))}</option>
+                <option value="curfew_violation">${escapeHtml(t('type_curfew_violation'))}</option>
+                <option value="forbidden_magic">${escapeHtml(t('type_forbidden_magic'))}</option>
+                <option value="harassment">${escapeHtml(t('type_harassment'))}</option>
+                <option value="property_damage">${escapeHtml(t('type_property_damage'))}</option>
+                <option value="restricted_area">${escapeHtml(t('type_restricted_area'))}</option>
+                <option value="substance">${escapeHtml(t('type_substance'))}</option>
+                <option value="theft">${escapeHtml(t('type_theft'))}</option>
+                <option value="unspecified">${escapeHtml(t('type_unspecified'))}</option>
+                <option value="other">${escapeHtml(t('type_other'))}</option>
               </select>
             </div>
             <div class="form-group">
-              <label class="form-label">Priority</label>
+              <label class="form-label">${escapeHtml(t('form_priority'))}</label>
               <select class="form-select" name="priority">
-                <option value="1">Low (1)</option>
-                <option value="2" selected>Normal (2)</option>
-                <option value="3">High (3)</option>
-                <option value="4">Critical (4)</option>
-                <option value="5">Emergency (5)</option>
+                <option value="1">${escapeHtml(t('prio_1'))}</option>
+                <option value="2" selected>${escapeHtml(t('prio_2'))}</option>
+                <option value="3">${escapeHtml(t('prio_3'))}</option>
+                <option value="4">${escapeHtml(t('prio_4'))}</option>
+                <option value="5">${escapeHtml(t('prio_5'))}</option>
               </select>
             </div>
           </div>
           <div class="form-group">
-            <label class="form-label">Subject Character ID</label>
-            <input type="text" class="form-input" name="subjectCharacterId" required placeholder="Character ID of the subject">
+            <label class="form-label">${escapeHtml(t('form_subject'))}</label>
+            <input type="text" class="form-input" name="subjectCharacterId" required placeholder="${escapeHtml(t('form_subject_placeholder'))}">
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label class="form-label">Incident Date</label>
+              <label class="form-label">${escapeHtml(t('form_incident_date'))}</label>
               <input type="datetime-local" class="form-input" name="incidentDate" value="${new Date().toISOString().slice(0, 16)}">
             </div>
             <div class="form-group">
-              <label class="form-label">Location</label>
-              <input type="text" class="form-input" name="incidentLocation" placeholder="Where did it happen?">
+              <label class="form-label">${escapeHtml(t('form_location'))}</label>
+              <input type="text" class="form-input" name="incidentLocation" placeholder="${escapeHtml(t('form_location_placeholder'))}">
             </div>
           </div>
           <div class="form-group">
             <label style="display:flex; align-items:center; gap:0.5rem; cursor:pointer;">
               <input type="checkbox" name="isConfidential">
-              <span>Confidential Case</span>
+              <span>${escapeHtml(t('form_confidential'))}</span>
             </label>
           </div>
         </form>
       `, `
-        <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-        <button class="btn btn-primary" onclick="submitCreateCase()">Create Case</button>
+        <button class="btn btn-secondary" onclick="closeModal()">${escapeHtml(t('cancel'))}</button>
+        <button class="btn btn-primary" onclick="submitCreateCase()">${escapeHtml(t('create_case_btn'))}</button>
       `);
     };
 
@@ -2044,14 +2119,14 @@
       try {
         const result = await api.cases.create(data);
         if (result.success) {
-          showNotification('success', 'Success', 'Case created successfully');
+          showNotification('success', t('success_title'), t('toast_case_created'));
           closeModal();
           navigateTo('cases');
         } else {
-          showNotification('error', 'Error', result.error || 'Failed to create case');
+          showNotification('error', t('error_title'), result.error || t('failed_create_case'));
         }
       } catch (error) {
-        showNotification('error', 'Error', 'Failed to create case');
+        showNotification('error', t('error_title'), t('failed_create_case'));
       } finally {
         showLoading(false);
       }
@@ -2061,46 +2136,46 @@
       const caseData = state.cases.find(c => c.id === id);
       if (!caseData) return;
 
-      openModal('Edit Case', `
+      openModal(t('edit_case_title'), `
         <form id="editCaseForm">
           <input type="hidden" name="id" value="${id}">
           <div class="form-group">
-            <label class="form-label">Title</label>
+            <label class="form-label">${escapeHtml(t('form_title'))}</label>
             <input type="text" class="form-input" name="title" value="${escapeHtml(caseData.title)}" required maxlength="128">
           </div>
           <div class="form-group">
-            <label class="form-label">Description</label>
+            <label class="form-label">${escapeHtml(t('form_description'))}</label>
             <textarea class="form-textarea" name="description" required maxlength="4096">${escapeHtml(caseData.description)}</textarea>
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label class="form-label">Status</label>
+              <label class="form-label">${escapeHtml(t('form_status'))}</label>
               <select class="form-select" name="status">
-                <option value="open" ${caseData.status === 'open' ? 'selected' : ''}>Open</option>
-                <option value="under_review" ${caseData.status === 'under_review' ? 'selected' : ''}>Under Review</option>
-                <option value="investigating" ${caseData.status === 'investigating' ? 'selected' : ''}>Investigating</option>
-                <option value="hearing_scheduled" ${caseData.status === 'hearing_scheduled' ? 'selected' : ''}>Hearing Scheduled</option>
-                <option value="hearing_complete" ${caseData.status === 'hearing_complete' ? 'selected' : ''}>Hearing Complete</option>
-                <option value="closed" ${caseData.status === 'closed' ? 'selected' : ''}>Closed</option>
-                <option value="appealed" ${caseData.status === 'appealed' ? 'selected' : ''}>Appealed</option>
-                <option value="archived" ${caseData.status === 'archived' ? 'selected' : ''}>Archived</option>
+                <option value="open" ${caseData.status === 'open' ? 'selected' : ''}>${escapeHtml(t('status_open'))}</option>
+                <option value="under_review" ${caseData.status === 'under_review' ? 'selected' : ''}>${escapeHtml(t('status_under_review'))}</option>
+                <option value="investigating" ${caseData.status === 'investigating' ? 'selected' : ''}>${escapeHtml(t('status_investigating'))}</option>
+                <option value="hearing_scheduled" ${caseData.status === 'hearing_scheduled' ? 'selected' : ''}>${escapeHtml(t('status_hearing_scheduled'))}</option>
+                <option value="hearing_complete" ${caseData.status === 'hearing_complete' ? 'selected' : ''}>${escapeHtml(t('status_hearing_complete'))}</option>
+                <option value="closed" ${caseData.status === 'closed' ? 'selected' : ''}>${escapeHtml(t('status_closed'))}</option>
+                <option value="appealed" ${caseData.status === 'appealed' ? 'selected' : ''}>${escapeHtml(t('status_appealed'))}</option>
+                <option value="archived" ${caseData.status === 'archived' ? 'selected' : ''}>${escapeHtml(t('status_archived'))}</option>
               </select>
             </div>
             <div class="form-group">
-              <label class="form-label">Priority</label>
+              <label class="form-label">${escapeHtml(t('form_priority'))}</label>
               <select class="form-select" name="priority">
-                <option value="1" ${caseData.priority === 1 ? 'selected' : ''}>Low (1)</option>
-                <option value="2" ${caseData.priority === 2 ? 'selected' : ''}>Normal (2)</option>
-                <option value="3" ${caseData.priority === 3 ? 'selected' : ''}>High (3)</option>
-                <option value="4" ${caseData.priority === 4 ? 'selected' : ''}>Critical (4)</option>
-                <option value="5" ${caseData.priority === 5 ? 'selected' : ''}>Emergency (5)</option>
+                <option value="1" ${caseData.priority === 1 ? 'selected' : ''}>${escapeHtml(t('prio_1'))}</option>
+                <option value="2" ${caseData.priority === 2 ? 'selected' : ''}>${escapeHtml(t('prio_2'))}</option>
+                <option value="3" ${caseData.priority === 3 ? 'selected' : ''}>${escapeHtml(t('prio_3'))}</option>
+                <option value="4" ${caseData.priority === 4 ? 'selected' : ''}>${escapeHtml(t('prio_4'))}</option>
+                <option value="5" ${caseData.priority === 5 ? 'selected' : ''}>${escapeHtml(t('prio_5'))}</option>
               </select>
             </div>
           </div>
         </form>
       `, `
-        <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-        <button class="btn btn-primary" onclick="submitEditCase()">Save Changes</button>
+        <button class="btn btn-secondary" onclick="closeModal()">${escapeHtml(t('cancel'))}</button>
+        <button class="btn btn-primary" onclick="submitEditCase()">${escapeHtml(t('save_changes'))}</button>
       `);
     };
 
@@ -2116,31 +2191,31 @@
       try {
         const result = await api.cases.update(id, updates);
         if (result.success) {
-          showNotification('success', 'Success', 'Case updated');
+          showNotification('success', t('success_title'), t('toast_case_updated'));
           closeModal();
           viewCase(id);
         } else {
-          showNotification('error', 'Error', result.error || 'Failed to update case');
+          showNotification('error', t('error_title'), result.error || t('failed_update_case'));
         }
       } catch (error) {
-        showNotification('error', 'Error', 'Failed to update case');
+        showNotification('error', t('error_title'), t('failed_update_case'));
       } finally {
         showLoading(false);
       }
     };
 
     window.openAssignCaseModal = (id) => {
-      openModal('Assign Case', `
+      openModal(t('assign_case_title'), `
         <form id="assignCaseForm">
           <input type="hidden" name="id" value="${id}">
           <div class="form-group">
-            <label class="form-label">Assign To (Character ID)</label>
-            <input type="text" class="form-input" name="assignedTo" placeholder="Leave empty to unassign">
+            <label class="form-label">${escapeHtml(t('form_assign_to'))}</label>
+            <input type="text" class="form-input" name="assignedTo" placeholder="${escapeHtml(t('form_assign_placeholder'))}">
           </div>
         </form>
       `, `
-        <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-        <button class="btn btn-primary" onclick="submitAssignCase()">Assign</button>
+        <button class="btn btn-secondary" onclick="closeModal()">${escapeHtml(t('cancel'))}</button>
+        <button class="btn btn-primary" onclick="submitAssignCase()">${escapeHtml(t('assign_btn'))}</button>
       `);
     };
 
@@ -2154,31 +2229,31 @@
       try {
         const result = await api.cases.assign(id, assignedTo);
         if (result.success) {
-          showNotification('success', 'Success', 'Case assigned');
+          showNotification('success', t('success_title'), t('toast_case_assigned'));
           closeModal();
           viewCase(id);
         } else {
-          showNotification('error', 'Error', result.error || 'Failed to assign case');
+          showNotification('error', t('error_title'), result.error || t('failed_assign_case'));
         }
       } catch (error) {
-        showNotification('error', 'Error', 'Failed to assign case');
+        showNotification('error', t('error_title'), t('failed_assign_case'));
       } finally {
         showLoading(false);
       }
     };
 
     window.closeCase = (id) => {
-      openModal('Close Case', `
+      openModal(t('close_case_title'), `
         <form id="closeCaseForm">
           <input type="hidden" name="id" value="${id}">
           <div class="form-group">
-            <label class="form-label">Closure Reason</label>
-            <textarea class="form-textarea" name="reason" required placeholder="Explain why this case is being closed"></textarea>
+            <label class="form-label">${escapeHtml(t('form_closure_reason'))}</label>
+            <textarea class="form-textarea" name="reason" required placeholder="${escapeHtml(t('form_closure_reason_placeholder'))}"></textarea>
           </div>
         </form>
       `, `
-        <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-        <button class="btn btn-danger" onclick="submitCloseCase()">Close Case</button>
+        <button class="btn btn-secondary" onclick="closeModal()">${escapeHtml(t('cancel'))}</button>
+        <button class="btn btn-danger" onclick="submitCloseCase()">${escapeHtml(t('close_case_btn'))}</button>
       `);
     };
 
@@ -2192,31 +2267,31 @@
       try {
         const result = await api.cases.close(id, reason);
         if (result.success) {
-          showNotification('success', 'Success', 'Case closed');
+          showNotification('success', t('success_title'), t('toast_case_closed'));
           closeModal();
           viewCase(id);
         } else {
-          showNotification('error', 'Error', result.error || 'Failed to close case');
+          showNotification('error', t('error_title'), result.error || t('failed_close_case'));
         }
       } catch (error) {
-        showNotification('error', 'Error', 'Failed to close case');
+        showNotification('error', t('error_title'), t('failed_close_case'));
       } finally {
         showLoading(false);
       }
     };
 
     window.openAddWitnessModal = (caseId) => {
-      openModal('Add Witness Statement', `
+      openModal(t('add_witness_title'), `
         <form id="addWitnessForm">
           <input type="hidden" name="caseId" value="${caseId}">
           <div class="form-group">
-            <label class="form-label">Your Statement</label>
-            <textarea class="form-textarea" name="statement" required maxlength="8192" placeholder="Describe what you witnessed..."></textarea>
+            <label class="form-label">${escapeHtml(t('form_your_statement'))}</label>
+            <textarea class="form-textarea" name="statement" required maxlength="8192" placeholder="${escapeHtml(t('form_statement_placeholder'))}"></textarea>
           </div>
         </form>
       `, `
-        <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-        <button class="btn btn-primary" onclick="submitWitness()">Submit Statement</button>
+        <button class="btn btn-secondary" onclick="closeModal()">${escapeHtml(t('cancel'))}</button>
+        <button class="btn btn-primary" onclick="submitWitness()">${escapeHtml(t('submit_statement_btn'))}</button>
       `);
     };
 
@@ -2229,13 +2304,13 @@
       try {
         const result = await api.witnesses.submit(data);
         if (result.success) {
-          showNotification('success', 'Success', 'Witness statement submitted');
+          showNotification('success', t('success_title'), t('toast_witness_submitted'));
           closeModal();
         } else {
-          showNotification('error', 'Error', result.error || 'Failed to submit witness');
+          showNotification('error', t('error_title'), result.error || t('failed_submit_witness'));
         }
       } catch (error) {
-        showNotification('error', 'Error', 'Failed to submit witness');
+        showNotification('error', t('error_title'), t('failed_submit_witness'));
       } finally {
         showLoading(false);
       }
@@ -2251,32 +2326,35 @@
         const container = document.getElementById('witnessesList');
         
         if (result.success && result.data && result.data.length > 0) {
-          container.innerHTML = result.data.map(w => `
+          container.innerHTML = result.data.map(w => {
+            const wName = w.witnessName || w.witnessCharacterId || '?';
+            return `
             <div class="witness-item">
-              <div class="witness-avatar">${w.witnessCharacterId?.charAt(0) || '?'}</div>
+              <div class="witness-avatar">${escapeHtml(String(wName).charAt(0) || '?')}</div>
               <div class="witness-info">
-                <div class="witness-name">${escapeHtml(w.witnessCharacterId)}</div>
+                <div class="witness-name">${escapeHtml(wName)}</div>
                 <div class="witness-statement">${escapeHtml(w.statement)}</div>
                 <div style="display:flex; align-items:center; gap:0.5rem; margin-top:0.5rem; flex-wrap:wrap;">
-                  <span class="status-badge ${getStatusClass(w.status)}">${w.status}</span>
+                  <span class="status-badge ${getStatusClass(w.status)}">${escapeHtml(statusLabel(w.status))}</span>
                   <span style="font-size:0.75rem; color:var(--ink-light);">${formatRelativeTime(w.submittedAt)}</span>
-                  ${w.verifiedAt ? `<span style="font-size:0.75rem; color:var(--emerald);">✓ Verified ${formatRelativeTime(w.verifiedAt)}</span>` : ''}
-                  ${w.disputedAt ? `<span style="font-size:0.75rem; color:var(--crimson);">⚠ Disputed</span>` : ''}
+                  ${w.verifiedAt ? `<span style="font-size:0.75rem; color:var(--emerald);">✓ ${escapeHtml(t('verified_at', { time: formatRelativeTime(w.verifiedAt) }))}</span>` : ''}
+                  ${w.disputedAt ? `<span style="font-size:0.75rem; color:var(--crimson);">⚠ ${escapeHtml(t('disputed'))}</span>` : ''}
                 </div>
               </div>
             </div>
-          `).join('');
+          `;
+          }).join('');
         } else {
           container.innerHTML = `
             <div class="empty-state">
               <div class="icon">📝</div>
-              <h3>No Witness Statements</h3>
-              <p>No witness statements have been submitted for this case yet.</p>
+              <h3>${escapeHtml(t('no_witness_statements_title'))}</h3>
+              <p>${escapeHtml(t('no_witness_statements_text'))}</p>
             </div>
           `;
         }
       } catch (error) {
-        showNotification('error', 'Error', 'Failed to load witnesses');
+        showNotification('error', t('error_title'), t('failed_load_witnesses'));
       } finally {
         showLoading(false);
       }
@@ -2302,18 +2380,18 @@
           <td><strong>${escapeHtml(c.firstName)} ${escapeHtml(c.lastName)}</strong></td>
           <td>${escapeHtml(c.house || '—')}</td>
           <td>${c.year || '—'}</td>
-          <td><span class="status-badge ${c.isActive ? 'status-open' : 'status-closed'}">${c.isActive ? 'Active' : 'Inactive'}</span></td>
-          <td>${c.roles?.join(', ') || 'Student'}</td>
-          <td><button class="btn-icon" onclick="viewCharacter('${c.id}')" title="View">👁️</button></td>
+          <td><span class="status-badge ${c.isActive ? 'status-open' : 'status-closed'}">${escapeHtml(c.isActive ? t('active') : t('inactive'))}</span></td>
+          <td>${escapeHtml(c.roles?.join(', ') || t('role_student_default'))}</td>
+          <td><button class="btn-icon" onclick="viewCharacter('${c.id}')" title="${escapeHtml(t('view_title_attr'))}">👁️</button></td>
         </tr>
-      `).join('') || '<tr><td colspan="6" style="text-align:center; padding:2rem; color:var(--ink-light);">No characters found</td></tr>';
+      `).join('') || `<tr><td colspan="6" style="text-align:center; padding:2rem; color:var(--ink-light);">${escapeHtml(t('no_characters_found'))}</td></tr>`;
     }
 
     window.viewCharacter = (id) => {
       const character = state.characters.find(c => c.id === id);
       if (!character) return;
 
-      openModal('Character Profile', `
+      openModal(t('character_profile_title'), `
         <div style="display:grid; grid-template-columns: 120px 1fr; gap:1.5rem; margin-bottom:1.5rem;">
           <div style="width:120px; height:120px; border-radius:50%; background:linear-gradient(135deg, var(--gold), var(--gold-dark)); display:flex; align-items:center; justify-content:center; font-family:'Cinzel',serif; font-size:3rem; color:var(--ink); font-weight:600;">
             ${character.firstName.charAt(0)}${character.lastName.charAt(0)}
@@ -2321,22 +2399,22 @@
           <div>
             <h2 style="font-family:'Cinzel',serif; font-size:1.5rem; color:var(--ink);">${escapeHtml(character.firstName)} ${escapeHtml(character.lastName)}</h2>
             <div style="display:flex; gap:1rem; margin-top:0.5rem; flex-wrap:wrap;">
-              <span class="meta-item"><strong>House:</strong> ${escapeHtml(character.house || 'Not sorted')}</span>
-              <span class="meta-item"><strong>Year:</strong> ${character.year || '—'}</span>
-              <span class="meta-item"><strong>Blood Status:</strong> ${escapeHtml(character.bloodStatus || '—')}</span>
-              <span class="meta-item"><strong>Status:</strong> <span class="status-badge ${character.isActive ? 'status-open' : 'status-closed'}">${character.isActive ? 'Active' : 'Inactive'}</span></span>
+              <span class="meta-item"><strong>${escapeHtml(t('profile_house'))}:</strong> ${escapeHtml(character.house || t('profile_house_not_sorted'))}</span>
+              <span class="meta-item"><strong>${escapeHtml(t('profile_year'))}:</strong> ${character.year || '—'}</span>
+              <span class="meta-item"><strong>${escapeHtml(t('profile_blood_status'))}:</strong> ${escapeHtml(character.bloodStatus || '—')}</span>
+              <span class="meta-item"><strong>${escapeHtml(t('profile_status'))}:</strong> <span class="status-badge ${character.isActive ? 'status-open' : 'status-closed'}">${escapeHtml(character.isActive ? t('active') : t('inactive'))}</span></span>
             </div>
-            ${character.wandWood ? `<div style="margin-top:0.5rem;"><strong>Wand:</strong> ${escapeHtml(character.wandWood)} (${escapeHtml(character.wandCore)}) ${character.wandLength ? character.wandLength + '"' : ''}</div>` : ''}
-            ${character.patronus ? `<div style="margin-top:0.5rem;"><strong>Patronus:</strong> ${escapeHtml(character.patronus)}</div>` : ''}
+            ${character.wandWood ? `<div style="margin-top:0.5rem;"><strong>${escapeHtml(t('profile_wand'))}:</strong> ${escapeHtml(character.wandWood)} (${escapeHtml(character.wandCore)}) ${character.wandLength ? character.wandLength + '"' : ''}</div>` : ''}
+            ${character.patronus ? `<div style="margin-top:0.5rem;"><strong>${escapeHtml(t('profile_patronus'))}:</strong> ${escapeHtml(character.patronus)}</div>` : ''}
           </div>
         </div>
         ${character.bio ? `
           <div style="background:var(--input-bg); border:1px solid var(--border); border-radius:8px; padding:1rem; margin-top:1rem;">
-            <strong style="color:var(--gold);">Biography</strong>
+            <strong style="color:var(--gold);">${escapeHtml(t('profile_biography'))}</strong>
             <p style="margin-top:0.5rem; white-space:pre-wrap;">${escapeHtml(character.bio)}</p>
           </div>
         ` : ''}
-      `, '<button class="btn btn-secondary" onclick="closeModal()">Close</button>');
+      `, `<button class="btn btn-secondary" onclick="closeModal()">${escapeHtml(t('close_btn'))}</button>`);
     };
 
     // Utility functions
@@ -2451,11 +2529,15 @@
       });
 
       // Listen for messages from parent (ArcaneMP Web.emit custom events)
-      window.addEventListener('discipline:open', (event) => {
+      window.addEventListener('discipline:open', async (event) => {
         const d = parseDetail(event);
         isUIOpen = true;
         try { showLoading(false); } catch (_) {}
-        if (!state.currentUser) loadCurrentUser();
+        if (!state.currentUser) {
+          // Load locale/permissions first so the first render is localized
+          // and permission-gated without error toasts.
+          try { await loadCurrentUser(); } catch (_) {}
+        }
         navigateTo(d.page || 'dashboard', d.data || {});
       });
       window.addEventListener('discipline:close', () => {
@@ -2493,7 +2575,7 @@
       window.addEventListener('discipline:caseAssigned', (event) => {
         try {
           const d = parseDetail(event);
-          showNotification('info', 'Info', 'Case assignment changed');
+          showNotification('info', t('info_title'), t('toast_assignment_changed'));
           if (d.caseId && state.currentCaseId === d.caseId && typeof window.viewCase === 'function') {
             window.viewCase(d.caseId);
           } else if (state.currentPage === 'cases') {
@@ -2522,24 +2604,29 @@
       // Signal ready
       if (typeof callEvent === 'function') callEvent('discipline:ui:ready', JSON.stringify({}));
 
-      // Load current character for the header badge (never leave "Loading...")
+      // Load current character + locale + permissions for the header badge
+      // and permission-gated navigation (never leave "Loading...").
       async function loadCurrentUser() {
         try {
           const result = await api.characters.me();
           const nameEl = document.getElementById('userName');
           if (result && result.success && result.data) {
             state.currentUser = result.data;
+            applyStrings(result.data.strings, result.data.locale);
+            const navCharacters = document.getElementById('navCharacters');
+            if (navCharacters) navCharacters.style.display = can('discipline.character.read') ? '' : 'none';
+            const navAdminSection = document.getElementById('navAdminSection');
+            if (navAdminSection) navAdminSection.style.display = can('discipline.admin.audit_read') ? '' : 'none';
             const name = `${result.data.firstName || ''} ${result.data.lastName || ''}`.trim();
-            if (nameEl) nameEl.textContent = name || 'Unknown';
+            if (nameEl) nameEl.textContent = name || t('unknown');
             const avatar = document.getElementById('userAvatar');
             if (avatar && name) avatar.textContent = name.charAt(0).toUpperCase();
           } else {
-            if (nameEl) nameEl.textContent = 'Unknown';
-            showNotification('error', 'Error', 'Could not load your character profile');
+            if (nameEl) nameEl.textContent = t('unknown');
           }
         } catch (_) {
           const nameEl = document.getElementById('userName');
-          if (nameEl) nameEl.textContent = 'Unknown';
+          if (nameEl) nameEl.textContent = t('unknown');
         }
       }
 

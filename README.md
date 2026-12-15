@@ -18,99 +18,74 @@ A completely standalone ArcaneMP resource for managing disciplinary cases, witne
 ## Requirements
 
 - ArcaneMP Server (v1.18.0+)
-- Node.js 22+ (for building)
+- Node.js 22+ (only needed for development builds; not required to run)
 - Windows x64 or Linux x86-64
 
 ## Installation
 
-### 1. Download the Resource
+Plug-and-play: no build step, no dependencies to install, no setup commands.
+The shipped JavaScript is generated from the TypeScript sources and committed,
+so the resource runs exactly as copied.
 
-Place the `hmp-hogwarts-discipline` folder in your server's `resources/` directory:
+Canonical resource (folder) name: `hmp-hogwarts-discipline` — keep the folder
+named exactly that inside `resources/`.
+
+### 1. Copy the resource
+
+Copy the `hmp-hogwarts-discipline` folder into your server's `resources/`
+directory:
 
 ```
 resources/
 └── hmp-hogwarts-discipline/
-    ├── package.json
-    ├── dist/
-    ├── ui/
-    ├── config/
-    ├── migrations/
-    └── docs/
+    ├── package.json        (manifest: client/server scripts + shipped files)
+    ├── client/main.js      (runtime, generated)
+    ├── server/main.js      (runtime, generated)
+    ├── shared/             (runtime helpers, locales, constants)
+    ├── ui/index.html       (CEF user interface)
+    ├── vendor/sql.js/      (vendored SQLite WASM - no npm install needed)
+    ├── config/default.json (the ONE config file - see below)
+    └── migrations/         (applied automatically on first start)
 ```
 
-### 2. Install Dependencies
+Resources placed in `resources/` load automatically on server start
+(no `server.json` entry needed).
 
-```bash
-cd resources/hmp-hogwarts-discipline
-npm install
-```
+### 2. (Optional) Edit the one config file
 
-### 3. Build the Resource
+Edit `config/default.json` — safe defaults are pre-filled:
 
-```bash
-npm run build
-```
+- `"locale": "hu"` — UI and server messages in Hungarian (default) or `"en"`
+- `"serverAdmins": []` — nicknames / serverIds / accountIds with full access
+- `"serverAdminGroups": []` — player group names treated as admins/owners
+- `"database": { "filename": "hmp-hogwarts-discipline.db" }` — relative to the
+  server working directory; migrations run automatically on first start
+- `"ui": { "requestTimeoutMs": 30000 }`, `"broadcast": { "enabled": true }`
 
-This compiles TypeScript to JavaScript in the `dist/` folder.
+### 3. Start the server
 
-### 4. Configure (Optional)
+Start ArcaneMP normally. On first start the database is created and migrated
+automatically. There is nothing else to run.
 
-Copy the default configuration and modify as needed:
+### 4. Join and press F7
 
-```bash
-cp config/default.json config/local.json
-```
+Join the game and press **F7** (or type `/discipline ui`) — done. Your
+character is linked automatically on first use.
 
-Edit `config/local.json` to customize:
-- Database filename and settings
-- UI theme and language
-- Discord webhook integration
-- External character framework integration
-
-### 5. Create Admin Provisioning Secret
-
-Before starting the server, generate a one-time admin provisioning secret:
-
-```bash
-node dist/server/commands/provisionAdmin.js 24 admin-secret.json
-```
-
-This creates a secret valid for 24 hours. Save the output securely!
-
-Example output:
-```
-✅ Admin provisioning secret created successfully!
-
-┌─────────────────────────────────────────────────────────────┐
-│  PROVISIONING SECRET (save this securely!)                  │
-├─────────────────────────────────────────────────────────────┤
-│  HMP-DISC-A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6                 │
-└─────────────────────────────────────────────────────────────┘
-
-📋 Provision ID: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-⏰ Expires: 12/15/2026, 2:30:45 PM
-⏳ Valid for: 24 hour(s)
-
-📝 Usage Instructions:
-   1. Start the ArcaneMP server with this resource loaded
-   2. Join the server with the character you want to make admin
-   3. Open the discipline UI (F6) or use chat command:
-      /discipline provision <secret>
-   4. The character will be granted the Administrator role
-
-⚠️  IMPORTANT: This secret can only be used ONCE and expires
-   after the specified time. Store it securely!
-```
-
-### 6. Start the Server
-
-Add the resource to your `server.json` resources list or ensure it's in the `resources/` directory. Start your ArcaneMP server normally.
+**Who has full access?** Server admins/owners get full access automatically
+(no secret, no role needed): anyone listed in `serverAdmins` /
+`serverAdminGroups`, holders of native admin flags/groups if the runtime
+exposes them, and — if present — admins recorded in the sibling
+`academy-ui` resource's shared role files. Everyone else uses the built-in
+student role by default; internal roles/permissions can be granted later
+(e.g. one-time provisioning secret via `/discipline provision create`, which
+only server admins or existing `discipline.admin.provision` holders may run).
 
 ## Usage
 
 ### Opening the UI
 
-- Press **F6** in-game to open the disciplinary system UI
+- Press **F7** in-game to open the disciplinary system UI
 - Or use chat command: `/discipline ui`
 
 ### Chat Commands
@@ -126,7 +101,7 @@ Add the resource to your `server.json` resources list or ensure it's in the `res
 ### Administrator Provisioning
 
 1. Join the server with the character you want to make an administrator
-2. Open the UI (F6) or use chat: `/discipline provision YOUR_SECRET_HERE`
+2. Open the UI (F7) or use chat: `/discipline provision YOUR_SECRET_HERE`
 3. The character will receive the **Administrator** role with full permissions
 4. The secret is consumed and cannot be reused
 
@@ -159,7 +134,7 @@ Add the resource to your `server.json` resources list or ensure it's in the `res
 
 ## Configuration
 
-### Database (`config/local.json`)
+### Database (`config/default.json`)
 
 ```json
 {
@@ -217,13 +192,10 @@ Add the resource to your `server.json` resources list or ensure it's in the `res
 
 ## Database
 
-The resource uses **SQLite** via `better-sqlite3` for persistence:
+The resource uses **SQLite** via sql.js (WASM, no native build) for persistence:
 
 - **File-based** - No external database server required
-- **WAL Mode** - Better concurrency for multi-player servers
-- **Migrations** - Schema versioning with automatic migration on startup
-- **Transactions** - ACID compliance for critical operations
-- **Backup** - Built-in backup command for disaster recovery
+- **Migrations** - Single initial migration, applied automatically on startup (tracked in `schema_migrations`, safe for existing databases)
 - **Indexes** - Optimized queries for cases, characters, and audit logs
 
 ### Schema Overview
@@ -246,96 +218,57 @@ schema_migrations   - Migration tracking
 
 ### Backup & Recovery
 
-```bash
-# Manual backup
-sqlite3 hmp-hogwarts-discipline.db ".backup backup-$(date +%Y%m%d).db"
-
-# Or use the built-in backup API
-node -e "
-const Database = require('better-sqlite3');
-const db = new Database('hmp-hogwarts-discipline.db');
-db.backup('backup.db');
-console.log('Backup complete');
-"
-```
+Stop the server gracefully (the in-memory database is written back on
+shutdown), then copy the .db file. To restore, replace the file while the
+server is stopped and start it again.
 
 ### Migration Management
 
-```bash
-# Check migration status
-node dist/server/database/migrate.js --status
-
-# Run pending migrations
-node dist/server/database/migrate.js
-
-# Rollback last migration
-node dist/server/database/migrate.js --rollback 1
-
-# Migrate to specific version
-node dist/server/database/migrate.js --to 001
-```
+Migrations run automatically on startup; applied migrations are recorded in
+schema_migrations and never re-run. There is no migration CLI to run by hand.
 
 ## Development
 
 ### Project Structure
 
+TypeScript sources are the single source of truth. The runtime JavaScript
+loaded by the manifest lives next to the sources (`client/main.js`,
+`server/**/*.js`, `shared/*.js`) and is generated — never hand-edit it;
+run `npm run build` after changing TypeScript.
+
 ```
-hmp-hogwarts-discipline/
-├── package.json              # Manifest and dependencies
-├── tsconfig.json             # TypeScript configuration
-├── jest.config.js            # Test configuration
-├── config/
-│   └── default.json          # Default configuration
-├── migrations/
-│   └── 001_initial_schema.sql # Database migrations
-├── server/
-│   ├── main.ts               # Server entry point
-│   ├── database/
-│   │   ├── index.ts          # Database manager
-│   │   ├── repositories.ts   # Data repositories
-│   │   ├── caseRepositories.ts # Case/witness/audit repos
-│   │   └── migrate.js        # Migration runner
-│   ├── config/
-│   │   └── index.ts          # Configuration manager
-│   ├── services/
-│   │   └── index.ts          # Business logic services
-│   └── commands/
-│       └── provisionAdmin.js # Admin provisioning CLI
-├── client/
-│   └── main.ts               # Client entry point
-├── shared/
-│   ├── constants.ts          # Shared constants
-│   ├── types.ts              # TypeScript types
-│   └── utils.ts              # Utility functions
-├── ui/
-│   └── index.html            # CEF web interface
-├── tests/
-│   ├── setup.js              # Test setup
-│   ├── database.test.js      # Database tests
-│   └── verify-standalone.js  # Standalone verification
-└── docs/
-    └── ...                   # Additional documentation
+client/main.ts        CEF view, F7 toggle, UI action bridge
+server/main.ts        dispatcher, chat commands, broadcasts, admin bypass
+server/services/      character/case/witness/audit/permission services
+server/database/      sql.js database + repositories
+server/config/        config loading (defaults <- config/default.json <- DB)
+shared/types.ts       shared types
+shared/constants.ts   permissions, roles, limits
+shared/utils.ts       helpers (incl. server-admin detection)
+shared/locales.ts     Hungarian/English dictionaries (hu default)
+ui/index.html         single-file CEF UI (Hungarian embedded, English via server)
+migrations/           SQL migrations, applied automatically
+config/default.json   the one user config file
+scripts/copy-runtime.js  copies tsc output to the runtime locations
 ```
 
 ### Building
 
-```bash
-# Development build with watch
-npm run dev
+Runtime files ship ready to run — no build needed for installation.
+For development only:
 
-# Production build
-npm run build
+```bash
+npm install        # dev dependencies (typescript, sql.js types)
+npm run typecheck  # tsc --noEmit
+npm run build      # compile TS and copy JS into the runtime locations
 ```
 
 ### Testing
 
-```bash
-# Run unit tests
-npm test
-
-# Run standalone verification (requires built resource)
-node tests/verify-standalone.js
-```
+No bundled test runner. Verification is done with Node harnesses against
+the compiled services (temp databases) plus in-game checks on a test server:
+typecheck + `node --check` on all runtime JS, subject-resolution / admin /
+locale / pagination harnesses, then join the test server and exercise the UI.
 
 ### Adding Migrations
 

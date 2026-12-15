@@ -67,6 +67,12 @@ export interface Config {
   database: DatabaseConfig;
   server: ServerConfig;
   ui: UIConfig;
+  /** Top-level locale: 'hu' (default) or 'en'. Canonical over ui.language. */
+  locale?: 'hu' | 'en';
+  /** Identifiers (serverId, accountId, nickname, name) treated as server admins/owners. */
+  serverAdmins?: string[];
+  /** Player group/role names treated as server admins/owners. */
+  serverAdminGroups?: string[];
   broadcast?: BroadcastConfig;
   integrations: IntegrationConfig;
   adminBootstrapSecret: string;
@@ -116,6 +122,10 @@ export interface Case {
   reportedBy: string;
   assignedTo: string | null;
   subjectCharacterId: string;
+  subjectName?: string;
+  reporterName?: string;
+  assigneeName?: string | null;
+  closedByName?: string | null;
   incidentDate: number;
   incidentLocation: string | null;
   evidence: Evidence[];
@@ -145,6 +155,7 @@ export interface WitnessStatement {
   id: string;
   caseId: string;
   witnessCharacterId: string;
+  witnessName?: string;
   statement: string;
   status: WitnessStatus;
   submittedAt: number;
@@ -213,6 +224,8 @@ export interface ApiResponse<T = unknown> {
   success: boolean;
   data?: T;
   error?: string;
+  /** Optional machine-readable error code (e.g. 'insufficient_permissions'). */
+  code?: string;
   message?: string;
 }
 

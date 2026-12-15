@@ -2,12 +2,15 @@
 
 ## Overview
 
-The Hogwarts Disciplinary System uses a layered configuration system:
+The Hogwarts Disciplinary System uses a layered configuration system — there is
+exactly ONE file for server owners to edit:
 
-1. **Default configuration** (`config/default.json`) - Built-in defaults
-2. **Local configuration** (`config/local.json`) - Server-specific overrides (create this)
-3. **Database configuration** - Runtime changes via UI or API
-4. **Environment variables** - For secrets and bootstrap
+1. **Built-in defaults** (`getDefaultConfig()` in `shared/utils.ts`)
+2. **`config/default.json`** — the single plug-and-play config file shipped with
+   safe defaults; edit this one file (no other file needed)
+3. **Database configuration** — runtime rows that override the file (future admin UI)
+
+Precedence: defaults < `config/default.json` < database rows.
 
 ## Configuration Files
 
@@ -26,11 +29,15 @@ The Hogwarts Disciplinary System uses a layered configuration system:
     "host": "0.0.0.0",
     "resourceName": "hmp-hogwarts-discipline"
   },
+  "locale": "hu",
+  "serverAdmins": [],
+  "serverAdminGroups": [],
   "ui": {
     "enabled": true,
     "defaultPage": "dashboard",
     "theme": "system",
-    "language": "en"
+    "language": "hu",
+    "requestTimeoutMs": 30000
   },
   "integrations": {
     "discord": {
@@ -54,30 +61,28 @@ The Hogwarts Disciplinary System uses a layered configuration system:
 }
 ```
 
-### Local Configuration (`config/local.json`)
+### Editing the config
 
-Create this file to override defaults. Only include keys you want to change:
+There is no second config file: edit config/default.json directly and restart the resource/server. Only include the keys you want to change - omitted keys keep their built-in defaults.
 
-```json
-{
-  "database": {
-    "filename": "data/discipline.db",
-    "enableWAL": true
-  },
-  "ui": {
-    "theme": "dark",
-    "language": "en"
-  },
-  "integrations": {
-    "discord": {
-      "enabled": true,
-      "webhookUrl": "https://discord.com/api/webhooks/YOUR_WEBHOOK",
-      "events": ["case_created", "case_closed", "witness_added"]
-    }
-  },
-  "logLevel": "debug"
-}
-```
+## Locale & Server Admins
+
+| Setting | Type | Default | Description |
+|---------|------|---------|-------------|
+| `locale` | string | `hu` | UI and server message language: `hu` (Hungarian, default) or `en` (English). Invalid values fall back to `hu`. Top-level `locale` wins over `ui.language`. The server sends the active dictionary to the CEF UI via `characters:me`; the page also embeds the Hungarian dictionary as its built-in default. |
+| `serverAdmins` | string[] | `[]` | Identifiers whose holder gets full access automatically (bypasses every internal permission check; no discipline role needed). Accepted forms, matched case-insensitively: player `serverId`, `accountId`, nickname, or name. |
+| `serverAdminGroups` | string[] | `[]` | Player group/role names that count as server admins/owners (matched case-insensitively against any group-shaped player fields). |
+
+Native runtime admin signals (e.g. `isAdmin`/`isOwner` fields or `admin`
+groups) are honored defensively if the server build exposes them. This build's
+player type exposes no native admin/group API, so `serverAdmins` /
+`serverAdminGroups` are the reliable mechanism. If the sibling `academy-ui`
+resource's shared role files (`data/permissions.json` / `data/roles.json`)
+exist, nicknames recorded there as admin are also honored (optional; absence
+is fine — the resource is fully standalone without it).
+
+Only server admins/owners or holders of the internal
+`discipline.admin.provision` permission may run `/discipline provision create`.
 
 ## Database Configuration
 
@@ -117,7 +122,7 @@ These are primarily for reference; actual server binding is controlled by Arcane
 | `enabled` | boolean | `true` | Enable/disable CEF UI |
 | `defaultPage` | string | `dashboard` | Page to show on UI open |
 | `theme` | string | `system` | `light`, `dark`, or `system` (follows OS) |
-| `language` | string | `en` | UI language code |
+| `language` | string | `hu` | Legacy mirror of top-level `locale` (`hu`/`en`); prefer `locale` |
 | `requestTimeoutMs` | number | `30000` | Timeout (ms) for UI-to-server requests in `sendUIAction`/`sendAction`; kept as a safety net if the server does not respond. The client/CEF page mirror this default from `config/default.json` when the config file cannot be read directly, so keep them in sync if you change it |
 
 ## Case Broadcasts
@@ -137,9 +142,7 @@ These are primarily for reference; actual server binding is controlled by Arcane
 - `witness_create` - Submit witness statement
 - `characters` - Character search and profiles
 - `character_detail` - Full character profile
-- `permissions` - Role and permission management
 - `audit_log` - Audit log viewer
-- `settings` - System configuration (admin only)
 
 ## Discord Integration
 
@@ -334,10 +337,11 @@ Events.emit('discipline:config:set', 'case_auto_assign', true);
 
 ## Configuration Precedence
 
-1. **Environment variables** (highest)
-2. **Database config** (runtime changes via UI/API)
-3. **Local config** (`config/local.json`)
-4. **Default config** (`config/default.json`) (lowest)
+1. **Database config** (runtime rows, highest)
+2. **`config/default.json`** (the one shipped config file, edited by the server owner)
+3. **Built-in defaults** (`getDefaultConfig()`, lowest)
+
+Environment variables are not read by this resource.
 
 ## Example Production Config
 

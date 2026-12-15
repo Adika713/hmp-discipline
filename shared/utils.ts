@@ -48,8 +48,8 @@ export function createSuccessResponse<T>(data: T, message?: string): ApiResponse
   return { success: true, data, message };
 }
 
-export function createErrorResponse(error: string): ApiResponse<never> {
-  return { success: false, error };
+export function createErrorResponse(error: string, code?: string): ApiResponse<never> {
+  return code ? { success: false, error, code } : { success: false, error };
 }
 
 export function paginate<T>(items: T[], page: number, pageSize: number): PaginatedResponse<T> {
@@ -123,9 +123,12 @@ export function getDefaultConfig(): Config {
       enabled: true,
       defaultPage: 'dashboard',
       theme: 'system',
-      language: 'en',
+      language: 'hu',
       requestTimeoutMs: 30000
     },
+    locale: 'hu',
+    serverAdmins: [],
+    serverAdminGroups: [],
     broadcast: {
       enabled: true
     },
@@ -188,6 +191,49 @@ export function createNotification(
 export function hasPermission(permissions: string[], required: string | string[]): boolean {
   const requiredPerms = Array.isArray(required) ? required : [required];
   return requiredPerms.every(p => permissions.includes(p) || permissions.includes('discipline.admin.*'));
+}
+
+/**
+ * Server-level admin/owner detection (pure, player-like object + config).
+ * Checks, in order: explicit native-ish boolean fields if the runtime ever
+ * exposes them, config serverAdmins identifiers (serverId/id/accountId/
+ * nickname/name, case-insensitive), config serverAdminGroups against any
+ * group/role-shaped player fields, and well-known admin group names.
+ * Returns false on any error.
+ */
+export function isServerAdminOrOwner(playerLike: any, configLike?: any): boolean {
+  try {
+    if (!playerLike || typeof playerLike !== 'object') return false;
+    if (playerLike.isAdmin === true || playerLike.isOwner === true || playerLike.admin === true || playerLike.owner === true) {
+      return true;
+    }
+    const identifiers = [playerLike.serverId, playerLike.id, playerLike.accountId, playerLike.nickname, playerLike.name]
+      .filter(v => v !== null && v !== undefined && String(v).trim() !== '')
+      .map(v => String(v).trim().toLowerCase());
+    const admins = Array.isArray(configLike?.serverAdmins) ? configLike.serverAdmins : [];
+    if (admins.some((a: any) => identifiers.includes(String(a).trim().toLowerCase()))) {
+      return true;
+    }
+    const groups: string[] = [];
+    const collect = (v: any): void => {
+      if (Array.isArray(v)) v.forEach(collect);
+      else if (typeof v === 'string' && v.trim() !== '') groups.push(v.trim().toLowerCase());
+    };
+    collect(playerLike.groups);
+    collect(playerLike.group);
+    collect(playerLike.roles);
+    collect(playerLike.role);
+    collect(playerLike.serverGroups);
+    const adminGroups = Array.isArray(configLike?.serverAdminGroups)
+      ? configLike.serverAdminGroups.map((g: any) => String(g).trim().toLowerCase())
+      : [];
+    if (groups.some(g => adminGroups.includes(g))) return true;
+    if (groups.some(g => ['admin', 'administrator', 'owner', 'server-admin', 'serveradmin'].includes(g))) return true;
+    return false;
+  } catch (error) {
+    console.error('[hmp-hogwarts-discipline] isServerAdminOrOwner failed:', error);
+    return false;
+  }
 }
 
 export function hasRole(roles: string[], required: string | string[]): boolean {

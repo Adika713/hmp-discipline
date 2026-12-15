@@ -1,8 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.generateId = generateId;
-exports.collectCaseParticipants = collectCaseParticipants;
-exports.selectBroadcastRecipients = selectBroadcastRecipients;
 exports.generateCaseNumber = generateCaseNumber;
 exports.now = now;
 exports.sanitizeString = sanitizeString;
@@ -24,11 +22,14 @@ exports.getDefaultConfig = getDefaultConfig;
 exports.mergeConfig = mergeConfig;
 exports.createNotification = createNotification;
 exports.hasPermission = hasPermission;
+exports.isServerAdminOrOwner = isServerAdminOrOwner;
 exports.hasRole = hasRole;
 exports.getRolePermissions = getRolePermissions;
 exports.combinePermissions = combinePermissions;
 exports.validateCaseInput = validateCaseInput;
 exports.validateWitnessInput = validateWitnessInput;
+exports.collectCaseParticipants = collectCaseParticipants;
+exports.selectBroadcastRecipients = selectBroadcastRecipients;
 exports.validateCharacterInput = validateCharacterInput;
 const constants_1 = require("./constants");
 function generateUUID() {
@@ -69,8 +70,8 @@ function verifySecret(secret, hash) {
 function createSuccessResponse(data, message) {
     return { success: true, data, message };
 }
-function createErrorResponse(error) {
-    return { success: false, error };
+function createErrorResponse(error, code) {
+    return code ? { success: false, error, code } : { success: false, error };
 }
 function paginate(items, page, pageSize) {
     const total = items.length;
@@ -136,9 +137,12 @@ function getDefaultConfig() {
             enabled: true,
             defaultPage: 'dashboard',
             theme: 'system',
-            language: 'en',
+            language: 'hu',
             requestTimeoutMs: 30000
         },
+        locale: 'hu',
+        serverAdmins: [],
+        serverAdminGroups: [],
         broadcast: {
             enabled: true
         },
@@ -191,6 +195,54 @@ function createNotification(type, title, message, duration = 5000, action) {
 function hasPermission(permissions, required) {
     const requiredPerms = Array.isArray(required) ? required : [required];
     return requiredPerms.every(p => permissions.includes(p) || permissions.includes('discipline.admin.*'));
+}
+/**
+ * Server-level admin/owner detection (pure, player-like object + config).
+ * Checks, in order: explicit native-ish boolean fields if the runtime ever
+ * exposes them, config serverAdmins identifiers (serverId/id/accountId/
+ * nickname/name, case-insensitive), config serverAdminGroups against any
+ * group/role-shaped player fields, and well-known admin group names.
+ * Returns false on any error.
+ */
+function isServerAdminOrOwner(playerLike, configLike) {
+    try {
+        if (!playerLike || typeof playerLike !== 'object')
+            return false;
+        if (playerLike.isAdmin === true || playerLike.isOwner === true || playerLike.admin === true || playerLike.owner === true) {
+            return true;
+        }
+        const identifiers = [playerLike.serverId, playerLike.id, playerLike.accountId, playerLike.nickname, playerLike.name]
+            .filter(v => v !== null && v !== undefined && String(v).trim() !== '')
+            .map(v => String(v).trim().toLowerCase());
+        const admins = Array.isArray(configLike?.serverAdmins) ? configLike.serverAdmins : [];
+        if (admins.some((a) => identifiers.includes(String(a).trim().toLowerCase()))) {
+            return true;
+        }
+        const groups = [];
+        const collect = (v) => {
+            if (Array.isArray(v))
+                v.forEach(collect);
+            else if (typeof v === 'string' && v.trim() !== '')
+                groups.push(v.trim().toLowerCase());
+        };
+        collect(playerLike.groups);
+        collect(playerLike.group);
+        collect(playerLike.roles);
+        collect(playerLike.role);
+        collect(playerLike.serverGroups);
+        const adminGroups = Array.isArray(configLike?.serverAdminGroups)
+            ? configLike.serverAdminGroups.map((g) => String(g).trim().toLowerCase())
+            : [];
+        if (groups.some(g => adminGroups.includes(g)))
+            return true;
+        if (groups.some(g => ['admin', 'administrator', 'owner', 'server-admin', 'serveradmin'].includes(g)))
+            return true;
+        return false;
+    }
+    catch (error) {
+        console.error('[hmp-hogwarts-discipline] isServerAdminOrOwner failed:', error);
+        return false;
+    }
 }
 function hasRole(roles, required) {
     const requiredRoles = Array.isArray(required) ? required : [required];
@@ -285,4 +337,3 @@ function validateCharacterInput(data) {
     }
     return { valid: errors.length === 0, errors };
 }
-//# sourceMappingURL=utils.js.map

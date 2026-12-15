@@ -4,6 +4,8 @@ exports.ConfigManager = void 0;
 exports.getConfigManager = getConfigManager;
 exports.initializeConfigManager = initializeConfigManager;
 const utils_1 = require("../../shared/utils");
+const fs_1 = require("fs");
+const path_1 = require("path");
 class ConfigManager {
     db;
     config;
@@ -11,8 +13,25 @@ class ConfigManager {
     constructor(db) {
         this.db = db || null;
         this.config = (0, utils_1.getDefaultConfig)();
+        this.loadFromFile();
         if (this.db) {
             this.loadFromDatabase();
+        }
+    }
+    // Loads config/default.json (the single plug-and-play config file) over
+    // the built-in defaults. DB rows (see loadFromDatabase) still win last.
+    loadFromFile() {
+        try {
+            const filePath = (0, path_1.join)(__dirname, '..', '..', 'config', 'default.json');
+            if (!(0, fs_1.existsSync)(filePath))
+                return;
+            const parsed = JSON.parse((0, fs_1.readFileSync)(filePath, 'utf8'));
+            if (parsed && typeof parsed === 'object') {
+                this.config = (0, utils_1.mergeConfig)(this.config, parsed);
+            }
+        }
+        catch (error) {
+            console.error('[hmp-hogwarts-discipline] Failed to load config/default.json, using built-in defaults:', error);
         }
     }
     loadFromDatabase() {
@@ -142,4 +161,3 @@ function initializeConfigManager(db) {
     configInstance = new ConfigManager(db);
     return configInstance;
 }
-//# sourceMappingURL=index.js.map

@@ -1,0 +1,36 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "Node16",
+    "lib": ["ES2022"],
+    "outDir": "./runtime-out",
+    "rootDir": ".",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "resolveJsonModule": true,
+    "moduleResolution": "node16",
+    "types": ["node"]
+  },
+  "include": [
+    "server/**/*",
+    "client/**/*",
+    "shared/**/*",
+    "server/arcanemp-server.d.ts",
+    "client/arcanemp-client.d.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "runtime-out",
+    "ui",
+    "config",
+    "migrations",
+    "tests",
+    "docs"
+  ]
+}

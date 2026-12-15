@@ -173,17 +173,86 @@ class CaseService {
         this.audit = new caseRepositories_1.AuditRepository(this.db);
         this.config = (0, config_1.getConfigManager)(this.db);
     }
+    characterName(id) {
+        if (!id)
+            return null;
+        const c = this.characters.findById(id);
+        if (!c)
+            return null;
+        const name = `${c.firstName} ${c.lastName}`.trim();
+        return name || null;
+    }
+    enrichCase(caseRecord) {
+        if (!caseRecord)
+            return null;
+        return {
+            ...caseRecord,
+            subjectName: this.characterName(caseRecord.subjectCharacterId) || undefined,
+            reporterName: this.characterName(caseRecord.reportedBy) || undefined,
+            assigneeName: this.characterName(caseRecord.assignedTo),
+            closedByName: this.characterName(caseRecord.closedBy)
+        };
+    }
+    ambiguousNameError(candidates) {
+        const names = candidates.slice(0, 5).map(c => `${c.firstName} ${c.lastName}`.trim()).join(', ');
+        return new Error(`Multiple characters match that name: ${names} - use the full name or character ID`);
+    }
+    // Resolves a subject/assignee reference given as character ID or name.
+    // Tiers: exact ID, exact full name (first last or last first, case-insensitive),
+    // exact unique first/last name, unique partial name. Throws clean errors.
+    resolveCharacterReference(input, kind) {
+        const label = kind === 'subject' ? 'Subject' : 'Assignee';
+        const raw = String(input ?? '').trim();
+        if (!raw) {
+            throw new Error(kind === 'subject' ? 'Subject character is required' : 'Assignee character not found');
+        }
+        const byId = this.characters.findById(raw);
+        if (byId)
+            return byId;
+        const wanted = raw.toLowerCase();
+        const fullName = (c) => `${c.firstName} ${c.lastName}`.trim().toLowerCase();
+        const swappedName = (c) => `${c.lastName} ${c.firstName}`.trim().toLowerCase();
+        const byCharId = new Map();
+        const collect = (list) => { for (const c of list)
+            byCharId.set(c.id, c); };
+        collect(this.characters.search(raw, 50));
+        if (raw.includes(' ')) {
+            // Full names span first/last columns, so single-column LIKE misses;
+            // also search each token and match in JS below.
+            for (const token of raw.split(/\s+/).filter(Boolean)) {
+                collect(this.characters.search(token, 50));
+            }
+        }
+        const results = Array.from(byCharId.values());
+        const exact = results.filter(c => fullName(c) === wanted || swappedName(c) === wanted ||
+            c.firstName.toLowerCase() === wanted || c.lastName.toLowerCase() === wanted);
+        if (exact.length === 1)
+            return exact[0];
+        if (exact.length > 1) {
+            const fullExact = exact.filter(c => fullName(c) === wanted || swappedName(c) === wanted);
+            if (fullExact.length === 1)
+                return fullExact[0];
+            throw this.ambiguousNameError(exact);
+        }
+        const partial = results.filter(c => fullName(c).includes(wanted) || swappedName(c).includes(wanted) ||
+            c.firstName.toLowerCase().includes(wanted) || c.lastName.toLowerCase().includes(wanted));
+        if (partial.length === 1)
+            return partial[0];
+        if (partial.length > 1)
+            throw this.ambiguousNameError(partial);
+        throw new Error(`${label} character not found`);
+    }
     create(data, actorId, actorName) {
         if (!data.reportedBy || !this.characters.findById(data.reportedBy)) {
             throw new Error('Reporter character not found');
         }
-        if (!data.subjectCharacterId || !this.characters.findById(data.subjectCharacterId)) {
-            throw new Error('Subject character not found');
-        }
-        if (data.assignedTo && !this.characters.findById(data.assignedTo)) {
-            throw new Error('Assignee character not found');
-        }
-        const caseData = this.cases.create(data);
+        const subject = this.resolveCharacterReference(data.subjectCharacterId, 'subject');
+        const assignee = data.assignedTo ? this.resolveCharacterReference(data.assignedTo, 'assignee') : null;
+        const caseData = this.cases.create({
+            ...data,
+            subjectCharacterId: subject.id,
+            assignedTo: assignee ? assignee.id : null
+        });
         this.audit.log({ ipAddress: null, userAgent: null,
             action: 'case_created',
             actorId,
@@ -191,26 +260,34 @@ class CaseService {
             targetType: 'case',
             targetId: caseData.id,
             targetName: caseData.caseNumber,
-            details: { title: caseData.title, caseType: caseData.caseType, priority: caseData.priority }
+            details: { title: caseData.title, caseType: caseData.caseType, priority: caseData.priority, subjectCharacterId: caseData.subjectCharacterId }
         });
-        return caseData;
+        return this.enrichCase(caseData);
     }
     findById(id) {
-        return this.cases.findById(id);
+        return this.enrichCase(this.cases.findById(id));
     }
     findByCaseNumber(caseNumber) {
-        return this.cases.findByCaseNumber(caseNumber);
+        return this.enrichCase(this.cases.findByCaseNumber(caseNumber));
     }
     list(filters = {}, page = 1, pageSize = 25) {
         const safePage = Math.max(1, parseInt(String(page), 10) || 1);
         const safePageSize = Math.max(1, parseInt(String(pageSize), 10) || 25);
-        return this.cases.findAll(filters, safePage, safePageSize);
+        const result = this.cases.findAll(filters, safePage, safePageSize);
+        return { ...result, data: result.data.map(c => this.enrichCase(c)) };
     }
     update(id, updates, actorId, actorName) {
         const existing = this.cases.findById(id);
         if (!existing)
             return null;
-        const updated = this.cases.update(id, updates);
+        const resolvedUpdates = { ...updates };
+        if (resolvedUpdates.subjectCharacterId !== undefined) {
+            resolvedUpdates.subjectCharacterId = this.resolveCharacterReference(resolvedUpdates.subjectCharacterId, 'subject').id;
+        }
+        if (resolvedUpdates.assignedTo) {
+            resolvedUpdates.assignedTo = this.resolveCharacterReference(resolvedUpdates.assignedTo, 'assignee').id;
+        }
+        const updated = this.cases.update(id, resolvedUpdates);
         if (!updated)
             return null;
         this.audit.log({ ipAddress: null, userAgent: null,
@@ -222,13 +299,16 @@ class CaseService {
             targetName: existing.caseNumber,
             details: { changes: updates }
         });
-        return updated;
+        return this.enrichCase(updated);
     }
     assign(id, assignedTo, actorId, actorName) {
         const existing = this.cases.findById(id);
         if (!existing)
             return null;
-        const updated = this.cases.assign(id, assignedTo);
+        const resolvedAssignee = assignedTo
+            ? this.resolveCharacterReference(assignedTo, 'assignee').id
+            : null;
+        const updated = this.cases.assign(id, resolvedAssignee);
         if (!updated)
             return null;
         this.audit.log({ ipAddress: null, userAgent: null,
@@ -238,9 +318,9 @@ class CaseService {
             targetType: 'case',
             targetId: id,
             targetName: existing.caseNumber,
-            details: { assignedTo }
+            details: { assignedTo: resolvedAssignee }
         });
-        return updated;
+        return this.enrichCase(updated);
     }
     close(id, closedBy, reason, actorId, actorName) {
         const existing = this.cases.findById(id);
@@ -258,7 +338,7 @@ class CaseService {
             targetName: existing.caseNumber,
             details: { closedBy, reason }
         });
-        return updated;
+        return this.enrichCase(updated);
     }
     delete(id, actorId, actorName) {
         const existing = this.cases.findById(id);
@@ -286,13 +366,25 @@ exports.CaseService = CaseService;
 class WitnessService {
     witnesses;
     cases;
+    characters;
     audit;
     db;
     constructor(db) {
         this.db = db || (0, database_1.getDatabaseManager)();
         this.witnesses = new caseRepositories_1.WitnessRepository(this.db);
         this.cases = new caseRepositories_1.CaseRepository(this.db);
+        this.characters = new repositories_1.CharacterRepository(this.db);
         this.audit = new caseRepositories_1.AuditRepository(this.db);
+    }
+    enrichWitness(witness) {
+        if (!witness)
+            return null;
+        const character = this.characters.findById(witness.witnessCharacterId);
+        const name = character ? `${character.firstName} ${character.lastName}`.trim() : '';
+        return { ...witness, witnessName: name || undefined };
+    }
+    enrichWitnesses(witnesses) {
+        return witnesses.map(w => this.enrichWitness(w));
     }
     submit(data, actorId, actorName) {
         const witness = this.witnesses.create(data);
@@ -305,16 +397,16 @@ class WitnessService {
             targetName: `Witness for case ${data.caseId}`,
             details: { caseId: data.caseId, witnessCharacterId: data.witnessCharacterId }
         });
-        return witness;
+        return this.enrichWitness(witness);
     }
     findById(id) {
-        return this.witnesses.findById(id);
+        return this.enrichWitness(this.witnesses.findById(id));
     }
     findByCase(caseId) {
-        return this.witnesses.findByCase(caseId);
+        return this.enrichWitnesses(this.witnesses.findByCase(caseId));
     }
     findByWitness(witnessCharacterId) {
-        return this.witnesses.findByWitness(witnessCharacterId);
+        return this.enrichWitnesses(this.witnesses.findByWitness(witnessCharacterId));
     }
     update(id, updates, actorId, actorName) {
         const witness = this.witnesses.update(id, updates);
@@ -329,7 +421,7 @@ class WitnessService {
             targetName: `Witness statement`,
             details: { changes: updates }
         });
-        return witness;
+        return this.enrichWitness(witness);
     }
     verify(id, actorId, actorName) {
         const witness = this.witnesses.verify(id, actorId);
@@ -344,7 +436,7 @@ class WitnessService {
             targetName: `Witness statement`,
             details: { action: 'verified' }
         });
-        return witness;
+        return this.enrichWitness(witness);
     }
     dispute(id, reason, actorId, actorName) {
         const witness = this.witnesses.dispute(id, actorId, reason);
@@ -359,7 +451,7 @@ class WitnessService {
             targetName: `Witness statement`,
             details: { action: 'disputed', reason }
         });
-        return witness;
+        return this.enrichWitness(witness);
     }
     retract(id, actorId, actorName) {
         const witness = this.witnesses.retract(id, actorId);
@@ -374,7 +466,7 @@ class WitnessService {
             targetName: `Witness statement`,
             details: { action: 'retracted' }
         });
-        return witness;
+        return this.enrichWitness(witness);
     }
     delete(id, actorId, actorName) {
         const result = this.witnesses.delete(id);
@@ -499,4 +591,3 @@ class AdminService {
     }
 }
 exports.AdminService = AdminService;
-//# sourceMappingURL=index.js.map

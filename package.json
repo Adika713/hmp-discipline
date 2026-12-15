@@ -1,6 +1,10 @@
 {
   "name": "hmp-hogwarts-discipline",
-  "version": "1.0.0",
+  "version": "1.1.0",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json && node scripts/copy-runtime.js"
+  },
   "mafiahub": {
     "clientScripts": [
       "client/main.js"
@@ -11,6 +15,7 @@
     "files": [
       "ui/**/*",
       "shared/**/*",
+      "vendor/**/*",
       "config/default.json",
       "migrations/*.sql"
     ],
@@ -26,6 +31,6 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
-    "typescript": "^7.0.2"
+    "typescript": "5.5.4"
   }
 }

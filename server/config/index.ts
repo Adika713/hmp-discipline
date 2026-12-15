@@ -1,6 +1,8 @@
 import { DatabaseManager, getDatabaseManager } from '../database';
 import { Config } from '../../shared/types';
 import { getDefaultConfig, mergeConfig, deepClone } from '../../shared/utils';
+import { existsSync, readFileSync } from 'fs';
+import { join } from 'path';
 
 export class ConfigManager {
   private db: DatabaseManager | null;
@@ -10,8 +12,24 @@ export class ConfigManager {
   constructor(db?: DatabaseManager | null) {
     this.db = db || null;
     this.config = getDefaultConfig();
+    this.loadFromFile();
     if (this.db) {
       this.loadFromDatabase();
+    }
+  }
+
+  // Loads config/default.json (the single plug-and-play config file) over
+  // the built-in defaults. DB rows (see loadFromDatabase) still win last.
+  private loadFromFile(): void {
+    try {
+      const filePath = join(__dirname, '..', '..', 'config', 'default.json');
+      if (!existsSync(filePath)) return;
+      const parsed = JSON.parse(readFileSync(filePath, 'utf8'));
+      if (parsed && typeof parsed === 'object') {
+        this.config = mergeConfig(this.config, parsed);
+      }
+    } catch (error) {
+      console.error('[hmp-hogwarts-discipline] Failed to load config/default.json, using built-in defaults:', error);
     }
   }
 
